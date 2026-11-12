@@ -83,7 +83,8 @@ open class LocalMacDeploy @Inject constructor(
         val inputDir = DeployUtil.stageJpackageInput(
             File(buildDir, "install${File.separator}$appName${File.separator}lib"),
             File(buildDir, "jpackage${File.separator}input"),
-            javaFxClassifier
+            javaFxClassifier,
+            File(project.rootDir, "Tutorial")
         )
         require(File(inputDir, jarName).exists()) { "Application jar not found in ${inputDir.absolutePath}: $jarName" }
         // Write the DMG to the build directory instead of the project root
