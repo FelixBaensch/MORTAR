@@ -68,13 +68,10 @@ import javafx.scene.control.Button;
 import javafx.scene.control.ButtonType;
 import javafx.scene.control.ComboBox;
 import javafx.scene.control.Pagination;
-import javafx.scene.control.RadioMenuItem;
 import javafx.scene.control.SortEvent;
 import javafx.scene.control.Tab;
 import javafx.scene.control.TabPane;
 import javafx.scene.control.TableView;
-import javafx.scene.control.Toggle;
-import javafx.scene.control.ToggleGroup;
 import javafx.scene.control.Tooltip;
 import javafx.scene.image.Image;
 import javafx.scene.input.Dragboard;
@@ -268,7 +265,6 @@ public class MainViewController {
         this.mapOfFragmentDataModelLists = new HashMap<>(CollectionUtil.calculateInitialHashCollectionCapacity(5));
         this.threadList = new CopyOnWriteArrayList<>();
         this.addListener();
-        this.addFragmentationAlgorithmCheckMenuItems();
         this.primaryStage.show();
     }
     //
@@ -822,38 +818,6 @@ public class MainViewController {
     }
     //
     /**
-     * Adds CheckMenuItems for fragmentation algorithms to MainMenuBar.
-     */
-    private void addFragmentationAlgorithmCheckMenuItems() {
-        ToggleGroup tmpToggleGroup = new ToggleGroup();
-        for (IMoleculeFragmenter tmpFragmenter : this.fragmentationService.getFragmenters()) {
-            RadioMenuItem tmpRadioMenuItem = new RadioMenuItem(tmpFragmenter.getFragmentationAlgorithmDisplayName());
-            tmpRadioMenuItem.setToggleGroup(tmpToggleGroup);
-            this.mainView.getMainMenuBar().getFragmentationAlgorithmMenu().getItems().add(tmpRadioMenuItem);
-            if (!Objects.isNull(this.fragmentationService.getSelectedFragmenter())
-                    && tmpFragmenter.getFragmentationAlgorithmDisplayName()
-                        .equals(this.fragmentationService.getSelectedFragmenter().getFragmentationAlgorithmDisplayName())) {
-                tmpToggleGroup.selectToggle(tmpRadioMenuItem);
-            }
-        }
-        tmpToggleGroup.selectedToggleProperty().addListener((observableValue, oldValue, newValue) -> {
-            if (tmpToggleGroup.getSelectedToggle() != null) {
-                this.fragmentationService.setSelectedFragmenter(((RadioMenuItem) newValue).getText());
-                this.fragmentationService.setSelectedFragmenterDisplayName(((RadioMenuItem) newValue).getText());
-            }
-        });
-        //keeps the menu in sync if the fragmenter is selected elsewhere, i.e. via the combo box in the molecules tab
-        this.fragmentationService.selectedFragmenterDisplayNameProperty().addListener((observableValue, oldValue, newValue) -> {
-            for (Toggle tmpToggle : tmpToggleGroup.getToggles()) {
-                if (((RadioMenuItem) tmpToggle).getText().equals(newValue)) {
-                    tmpToggleGroup.selectToggle(tmpToggle);
-                    break;
-                }
-            }
-        });
-    }
-    //
-    /**
      * Opens settings view for global settings.
      */
     private void openGlobalSettingsView() {
@@ -1046,13 +1010,14 @@ public class MainViewController {
         tmpFragmentationAlgorithmComboBox.setPrefHeight(GuiDefinitions.GUI_BUTTON_HEIGHT_VALUE);
         tmpFragmentationAlgorithmComboBox.setTooltip(GuiUtil.createTooltip(Message.get("MainTabPane.moleculesTab.fragmentationAlgorithmComboBox.tooltip")));
         //bidirectional bindings use weak listeners, so the box of a discarded molecules tab does not stay registered
-        // at the fragmentation service; the box also follows a selection made in the settings menu this way
+        // at the fragmentation service
         tmpFragmentationAlgorithmComboBox.valueProperty().bindBidirectional(this.fragmentationService.selectedFragmenterDisplayNameProperty());
-        //the binding only updates the display name property, the fragmenter itself must be set separately
-        tmpFragmentationAlgorithmComboBox.setOnAction(event -> {
-            String tmpSelectedDisplayName = tmpFragmentationAlgorithmComboBox.getValue();
-            if (!Objects.isNull(tmpSelectedDisplayName)) {
-                this.fragmentationService.setSelectedFragmenter(tmpSelectedDisplayName);
+        //the binding only updates the display name property, the fragmenter itself must be set separately; a listener
+        // on the value is used instead of an action event handler because the latter is only called once the box
+        // has been rendered
+        tmpFragmentationAlgorithmComboBox.valueProperty().addListener((observable, oldValue, newValue) -> {
+            if (!Objects.isNull(newValue)) {
+                this.fragmentationService.setSelectedFragmenter(newValue);
             }
         });
         tmpFragmentationButtonsHBox.getChildren().add(tmpFragmentationAlgorithmComboBox);
