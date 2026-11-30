@@ -36,8 +36,11 @@ import javafx.beans.binding.Bindings;
 import javafx.beans.property.BooleanProperty;
 import javafx.beans.property.StringProperty;
 import javafx.collections.ObservableList;
+import javafx.event.EventHandler;
 import javafx.scene.control.Button;
 import javafx.scene.control.Pagination;
+import javafx.scene.control.SortEvent;
+import javafx.scene.control.TableView;
 import javafx.scene.control.Tooltip;
 import javafx.scene.layout.HBox;
 import javafx.scene.text.Text;
@@ -143,6 +146,10 @@ public class MoleculesTabView extends GridTabForTableView {
                         ((MoleculeDataModel) tmpObject).setStructureImageWidth(this.moleculesDataTableView.getStructureColumn().getWidth());
                     }
                 }
+        );
+        this.moleculesDataTableView.setOnSort(
+                (EventHandler<SortEvent<TableView>>) event ->
+                        GuiUtil.sortTableViewGlobally(event, this.getPagination(), aRowsPerPageSetting)
         );
     }
     //</editor-fold>

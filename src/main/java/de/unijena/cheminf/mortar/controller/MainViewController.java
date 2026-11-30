@@ -60,7 +60,6 @@ import javafx.collections.FXCollections;
 import javafx.collections.ObservableList;
 import javafx.concurrent.Task;
 import javafx.event.Event;
-import javafx.event.EventHandler;
 import javafx.event.EventType;
 import javafx.scene.Scene;
 import javafx.scene.control.Alert;
@@ -68,7 +67,6 @@ import javafx.scene.control.Button;
 import javafx.scene.control.ButtonType;
 import javafx.scene.control.ProgressBar;
 import javafx.scene.control.RadioMenuItem;
-import javafx.scene.control.SortEvent;
 import javafx.scene.control.Tab;
 import javafx.scene.control.TabPane;
 import javafx.scene.control.TableView;
@@ -1084,12 +1082,6 @@ public class MainViewController {
         this.fragmentationButton = tmpMoleculesTab.getFragmentationButton();
         this.cancelFragmentationButton = tmpMoleculesTab.getCancelFragmentationButton();
         this.cancelFragmentationButton.setVisible(false);
-        int tmpRowsPerPage = this.settingsContainer.getRowsPerPageSetting();
-        tmpMoleculesDataTableView.setOnSort(
-                (EventHandler<SortEvent<TableView>>) event ->
-                        GuiUtil.sortTableViewGlobally(event, tmpMoleculesTab.getPagination(), tmpRowsPerPage)
-        );
-        tmpMoleculesDataTableView.addTableViewHeightListener(this.settingsContainer);
         tmpMoleculesDataTableView.getCopyMenuItem().setOnAction(
                 event -> GuiUtil.copySelectedTableViewCellsToClipboard(tmpMoleculesDataTableView)
         );
@@ -1290,13 +1282,6 @@ public class MainViewController {
         tmpFragmentsTab.setOnHistogram(this::openHistogramView);
         tmpFragmentsTab.bindCancelButtonVisibility(this.isExportRunningProperty);
         int tmpRowsPerPage = this.settingsContainer.getRowsPerPageSetting();
-        // NOTE: There is no explicit controller for the fragments tab therefore these listeners reside here at least for now
-        //       for simplicity
-        tmpFragmentsTab.setOnSort(
-                event ->
-                        GuiUtil.sortTableViewGlobally(event, tmpFragmentsTab.getPagination(), tmpRowsPerPage),
-                tmpFragmentsDataTableView
-        );
         tmpFragmentsDataTableView.addTableViewHeightListener(this.settingsContainer);
         tmpFragmentsDataTableView.getCopyMenuItem().setOnAction(event -> GuiUtil.copySelectedTableViewCellsToClipboard(tmpFragmentsDataTableView));
         tmpFragmentsDataTableView.getOverviewViewMenuItem().setOnAction(event -> this.openOverviewView(OverviewViewController.DataSources.PARENT_MOLECULES_SAMPLE));
@@ -1487,9 +1472,6 @@ public class MainViewController {
         tmpItemizationTab.getCloseTabItem().setOnAction(tmpEvent -> this.closeTab(tmpEvent ,tmpItemizationTab));
         tmpItemizationTab.bindCancelButtonVisibility(this.isExportRunningProperty);
         int tmpRowsPerPage = this.settingsContainer.getRowsPerPageSetting();
-        tmpItemizationDataTableView.setOnSort((EventHandler<SortEvent<TableView>>) event ->
-                GuiUtil.sortTableViewGlobally(event, tmpItemizationTab.getPagination(), tmpRowsPerPage)
-        );
         tmpItemizationDataTableView.addTableViewHeightListener(this.settingsContainer);
         tmpItemizationDataTableView.getCopyMenuItem().setOnAction(
                 event -> GuiUtil.copySelectedTableViewCellsToClipboard(tmpItemizationDataTableView)

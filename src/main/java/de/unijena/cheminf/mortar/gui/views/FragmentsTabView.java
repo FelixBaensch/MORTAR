@@ -227,6 +227,8 @@ public class FragmentsTabView extends GridTabForTableView {
                     }
                 }
         );
+        aFragmentsDataTableView.setOnSort(
+                (EventHandler<SortEvent<TableView>>) event -> GuiUtil.sortTableViewGlobally(event, this.pagination, aRowsPerPageSetting));
     }
 
     /**
@@ -373,18 +375,6 @@ public class FragmentsTabView extends GridTabForTableView {
         this.histogramButton.setOnAction(event -> aCallback.run());
     }
 
-    /**
-     * Sets the callback function to be executed when the table view sort order changes.
-     *
-     * @param aSortEventEventHandler the callback to execute on table sort event; receives the sort event with the table view;
-     *                  must not be null
-     * @param aFragmentsDataTableView the underlying data table view which does the sorting
-     */
-    public void setOnSort(EventHandler<SortEvent<TableView>> aSortEventEventHandler,
-                          FragmentsDataTableView aFragmentsDataTableView) {
-        this.onSort = aSortEventEventHandler;
-        aFragmentsDataTableView.setOnSort(aSortEventEventHandler);
-    }
     /**
      * Bind a boolean property to control the visibility of the {@code cancel} fragmentation button.
      *
