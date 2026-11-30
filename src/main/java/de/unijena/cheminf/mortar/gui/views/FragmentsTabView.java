@@ -29,10 +29,10 @@ import de.unijena.cheminf.mortar.controller.TabNames;
 import de.unijena.cheminf.mortar.gui.controls.GridTabForTableView;
 import de.unijena.cheminf.mortar.gui.util.GuiUtil;
 import de.unijena.cheminf.mortar.message.Message;
+import de.unijena.cheminf.mortar.model.data.FragmentDataModel;
 import de.unijena.cheminf.mortar.model.data.MoleculeDataModel;
 
 import javafx.beans.property.BooleanProperty;
-import javafx.beans.value.ChangeListener;
 import javafx.collections.ObservableList;
 import javafx.event.EventHandler;
 import javafx.scene.control.Button;
@@ -146,12 +146,6 @@ public class FragmentsTabView extends GridTabForTableView {
      * The handler function that runs when the table view sort order changes.
      */
     private EventHandler<SortEvent<TableView>> onSort;
-
-    /**
-     * The callback function that runs when the table view width changes.
-     */
-    private ChangeListener onTableWidthChanged;
-
     /**
      * Creates a fragmentation result tab that visualizes the resulting fragments from a fragmentation operation.
      *
@@ -224,6 +218,15 @@ public class FragmentsTabView extends GridTabForTableView {
                 }
         );
         this.addNodeToGridPane(tmpViewButtonsHBox, 2, 1, 1, 1);
+
+        aFragmentsDataTableView.widthProperty().addListener(
+                (observable, oldValue, newValue) -> {
+                    for (Object tmpObject : aFragmentsDataTableView.getItems()) {
+                        ((MoleculeDataModel) tmpObject).setStructureImageWidth(aFragmentsDataTableView.getStructureColumn().getWidth());
+                        ((FragmentDataModel) tmpObject).getFirstParentMolecule().setStructureImageWidth(aFragmentsDataTableView.getParentMolColumn().getWidth());
+                    }
+                }
+        );
     }
 
     /**
@@ -325,8 +328,6 @@ public class FragmentsTabView extends GridTabForTableView {
      *
      * @param aCallback the callback to execute on PDF export button action; must not be null
      *
-     * @throws IllegalArgumentException if aCallback is null
-     *
      * @see #setOnExportCsv(Runnable)
      * @see #setOnCancelExport(Runnable)
      */
@@ -339,8 +340,6 @@ public class FragmentsTabView extends GridTabForTableView {
      * Sets the callback function to be executed when the cancel export button is pressed.
      *
      * @param aCallback the callback to execute on cancel export button action; must not be null
-     *
-     * @throws IllegalArgumentException if aCallback is null
      *
      * @see #setOnExportCsv(Runnable)
      * @see #setOnExportPdf(Runnable)
@@ -355,8 +354,6 @@ public class FragmentsTabView extends GridTabForTableView {
      *
      * @param aCallback the callback to execute on overview button action; must not be null
      *
-     * @throws IllegalArgumentException if aCallback is null
-     *
      * @see #setOnHistogram(Runnable)
      */
     public void setOnOverview(Runnable aCallback) {
@@ -368,8 +365,6 @@ public class FragmentsTabView extends GridTabForTableView {
      * Sets the callback function to be executed when the histogram button is pressed.
      *
      * @param aCallback the callback to execute on histogram button action; must not be null
-     *
-     * @throws IllegalArgumentException if aCallback is null
      *
      * @see #setOnOverview(Runnable)
      */
@@ -384,30 +379,12 @@ public class FragmentsTabView extends GridTabForTableView {
      * @param aSortEventEventHandler the callback to execute on table sort event; receives the sort event with the table view;
      *                  must not be null
      * @param aFragmentsDataTableView the underlying data table view which does the sorting
-     *
-     * @throws IllegalArgumentException if aCallback is null
      */
     public void setOnSort(EventHandler<SortEvent<TableView>> aSortEventEventHandler,
                           FragmentsDataTableView aFragmentsDataTableView) {
         this.onSort = aSortEventEventHandler;
         aFragmentsDataTableView.setOnSort(aSortEventEventHandler);
     }
-
-    /**
-     * Sets the callback function to be executed when the table view width changes.
-     *
-     * <p>The callback will be invoked whenever the width of the underlying fragments data table view changes.
-     *
-     * @param aChangeListener the function to call if the table width changed.
-     * @param aFragmentsDataTableView the underlying table view that receives and calls the change listener.
-     */
-     public void setOnTableWidthChanged(ChangeListener<? super Number> aChangeListener,
-                                        FragmentsDataTableView aFragmentsDataTableView) {
-         // TODO: Really check if the FragmentsDataTableView is not accessible from in here
-         this.onTableWidthChanged = aChangeListener;
-         aFragmentsDataTableView.widthProperty().addListener(aChangeListener);
-    }
-
     /**
      * Bind a boolean property to control the visibility of the {@code cancel} fragmentation button.
      *

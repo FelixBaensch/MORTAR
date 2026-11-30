@@ -89,7 +89,6 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.ExecutionException;
-import java.util.function.Consumer;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 import java.util.stream.Collectors;
@@ -1090,14 +1089,6 @@ public class MainViewController {
                 (EventHandler<SortEvent<TableView>>) event ->
                         GuiUtil.sortTableViewGlobally(event, tmpMoleculesTab.getPagination(), tmpRowsPerPage)
         );
-        Consumer<Number> tmpWidthChangeListener = newValue -> {
-            for (Object tmpObject : tmpMoleculesDataTableView.getItems()) {
-                ((MoleculeDataModel) tmpObject).setStructureImageWidth(
-                        tmpMoleculesDataTableView.getStructureColumn().getWidth()
-                );
-            }
-        };
-        tmpMoleculesTab.setOnTableWidthChanged(tmpWidthChangeListener);
         tmpMoleculesDataTableView.addTableViewHeightListener(this.settingsContainer);
         tmpMoleculesDataTableView.getCopyMenuItem().setOnAction(
                 event -> GuiUtil.copySelectedTableViewCellsToClipboard(tmpMoleculesDataTableView)
@@ -1306,15 +1297,6 @@ public class MainViewController {
                         GuiUtil.sortTableViewGlobally(event, tmpFragmentsTab.getPagination(), tmpRowsPerPage),
                 tmpFragmentsDataTableView
         );
-        tmpFragmentsTab.setOnTableWidthChanged(
-                (observable, oldValue, newValue) -> {
-                    for (Object tmpObject : tmpFragmentsDataTableView.getItems()) {
-                        ((MoleculeDataModel) tmpObject).setStructureImageWidth(tmpFragmentsDataTableView.getStructureColumn().getWidth());
-                        ((FragmentDataModel) tmpObject).getFirstParentMolecule().setStructureImageWidth(tmpFragmentsDataTableView.getParentMolColumn().getWidth());
-                    }
-                },
-                tmpFragmentsDataTableView
-        );
         tmpFragmentsDataTableView.addTableViewHeightListener(this.settingsContainer);
         tmpFragmentsDataTableView.getCopyMenuItem().setOnAction(event -> GuiUtil.copySelectedTableViewCellsToClipboard(tmpFragmentsDataTableView));
         tmpFragmentsDataTableView.getOverviewViewMenuItem().setOnAction(event -> this.openOverviewView(OverviewViewController.DataSources.PARENT_MOLECULES_SAMPLE));
@@ -1508,13 +1490,6 @@ public class MainViewController {
         tmpItemizationDataTableView.setOnSort((EventHandler<SortEvent<TableView>>) event ->
                 GuiUtil.sortTableViewGlobally(event, tmpItemizationTab.getPagination(), tmpRowsPerPage)
         );
-        tmpItemizationTab.setOnTableWidthChanged(newValue -> {
-            for (Object tmpObject : tmpItemizationDataTableView.getItems()) {
-                ((MoleculeDataModel) tmpObject).setStructureImageWidth(
-                        tmpItemizationDataTableView.getMoleculeStructureColumn().getWidth()
-                );
-            }
-        });
         tmpItemizationDataTableView.addTableViewHeightListener(this.settingsContainer);
         tmpItemizationDataTableView.getCopyMenuItem().setOnAction(
                 event -> GuiUtil.copySelectedTableViewCellsToClipboard(tmpItemizationDataTableView)

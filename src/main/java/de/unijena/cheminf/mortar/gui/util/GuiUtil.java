@@ -949,6 +949,7 @@ public class GuiUtil {
         tmpBox.setMaxWidth(GuiDefinitions.GUI_GRIDPANE_FOR_NODE_ALIGNMENT_THIRD_COL_WIDTH);
         return tmpBox;
     }
+    //
     /**
      * Creates a new JavaFX pagination control configured with a suitable page count for the given number
      * of items taking into account the rows per page setting.

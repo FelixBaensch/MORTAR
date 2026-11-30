@@ -39,8 +39,6 @@ import javafx.scene.control.MenuItem;
 import javafx.scene.control.Pagination;
 import javafx.scene.layout.HBox;
 
-import java.util.function.Consumer;
-
 /**
  * A tab view for displaying itemization data with pagination, export controls, and histogram visualization.
  *
@@ -103,11 +101,6 @@ public class ItemizationTabView extends GridTabForTableView {
      * The context menu item to close all open itemization tabs.
      */
     private final MenuItem closeAllTabsItem;
-    /**
-     * The callback function that runs when the table view width changes.
-     */
-    private Consumer<Number> onTableWidthChanged;
-
     /**
      * Creates an itemization tab that visualizes itemization data derived from a fragmentation operation.
      *
@@ -198,13 +191,14 @@ public class ItemizationTabView extends GridTabForTableView {
                 }
         );
         this.addNodeToGridPane(tmpViewButtonsHBox, 2, 1, 1, 1);
-        aItemizationDataTableView.widthProperty().addListener(
-                (observable, oldValue, newValue) -> {
-                    if (this.onTableWidthChanged != null) {
-                        this.onTableWidthChanged.accept(newValue);
-                    }
-                }
-        );
+
+        aItemizationDataTableView.widthProperty().addListener(newValue -> {
+            for (Object tmpObject : aItemizationDataTableView.getItems()) {
+                ((MoleculeDataModel) tmpObject).setStructureImageWidth(
+                        aItemizationDataTableView.getMoleculeStructureColumn().getWidth()
+                );
+            }
+        });
     }
 
     /**
@@ -280,8 +274,6 @@ public class ItemizationTabView extends GridTabForTableView {
      *
      * @param aCallback the callback to execute on CSV export button action; must not be null
      *
-     * @throws IllegalArgumentException if aCallback is null
-     *
      * @see #setOnExportPdf(Runnable)
      * @see #setOnCancelExport(Runnable)
      */
@@ -293,8 +285,6 @@ public class ItemizationTabView extends GridTabForTableView {
      * Sets the callback function to be executed when the PDF export button is pressed.
      *
      * @param aCallback the callback to execute on PDF export button action; must not be null
-     *
-     * @throws IllegalArgumentException if aCallback is null
      *
      * @see #setOnExportCsv(Runnable)
      * @see #setOnCancelExport(Runnable)
@@ -308,8 +298,6 @@ public class ItemizationTabView extends GridTabForTableView {
      *
      * @param aCallback the callback to execute on cancel export button action; must not be null
      *
-     * @throws IllegalArgumentException if aCallback is null
-     *
      * @see #setOnExportCsv(Runnable)
      * @see #setOnExportPdf(Runnable)
      */
@@ -321,28 +309,10 @@ public class ItemizationTabView extends GridTabForTableView {
      * Sets the callback function to be executed when the histogram view button is pressed.
      *
      * @param aCallback the callback to execute on histogram view button action; must not be null
-     *
-     * @throws IllegalArgumentException if aCallback is null
      */
     public void setOnOpenHistogramView(Runnable aCallback) {
         this.openHistogramViewButton.setOnAction(event -> aCallback.run());
     }
-
-    /**
-     * Sets the callback function to be executed when the table view width changes.
-     *
-     * <p>The callback will be invoked whenever the width of the underlying itemization data table view changes,
-     * receiving the new width value.
-     *
-     * @param aCallback the callback to execute on table width change; receives the new width value;
-     *                  must not be null
-     *
-     * @throws IllegalArgumentException if aCallback is null
-     */
-    public void setOnTableWidthChanged(Consumer<Number> aCallback) {
-        this.onTableWidthChanged = aCallback;
-    }
-
     /**
      * Binds the provided boolean property to set the visibility of the cancel button of the export.
      *

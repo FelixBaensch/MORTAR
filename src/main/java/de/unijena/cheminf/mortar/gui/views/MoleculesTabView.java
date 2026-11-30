@@ -42,8 +42,6 @@ import javafx.scene.control.Tooltip;
 import javafx.scene.layout.HBox;
 import javafx.scene.text.Text;
 
-import java.util.function.Consumer;
-
 /**
  * A tab view for displaying molecules with pagination, fragmentation controls, and overview functionality.
  *
@@ -138,6 +136,14 @@ public class MoleculesTabView extends GridTabForTableView {
         this.addNodeToGridPane(tmpFragmentationButtonsHBox, 0, 1, 1, 1);
         HBox tmpViewButtonsHBox = this.createViewButtonsBox();
         this.addNodeToGridPane(tmpViewButtonsHBox, 2, 1, 1, 1);
+
+        this.moleculesDataTableView.widthProperty().addListener(
+                (observable, oldValue, newValue) -> {
+                    for (Object tmpObject : this.moleculesDataTableView.getItems()) {
+                        ((MoleculeDataModel) tmpObject).setStructureImageWidth(this.moleculesDataTableView.getStructureColumn().getWidth());
+                    }
+                }
+        );
     }
     //</editor-fold>
     //
@@ -262,9 +268,6 @@ public class MoleculesTabView extends GridTabForTableView {
      * Sets the callback function to be executed when the cancel fragmentation button is pressed.
      *
      * @param aCallback the callback to execute on cancel fragmentation button action; must not be null
-     *
-     * @throws IllegalArgumentException if aCallback is null
-     *
      * @see #setOnFragmentation(Runnable)
      */
     public void setOnCancelFragmentation(Runnable aCallback) {
@@ -274,26 +277,9 @@ public class MoleculesTabView extends GridTabForTableView {
      * Sets the callback function to be executed when the overview button is pressed.
      *
      * @param aCallback the callback to execute on overview button action; must not be null
-     *
-     * @throws IllegalArgumentException if aCallback is null
      */
     public void setOnOverview(Runnable aCallback) {
         this.overviewButton.setOnAction(event -> aCallback.run());
-    }
-    /**
-     * Sets the callback function to be executed when the table view width changes and establishes
-     * a listener on the underlying molecules data table view's width property.
-     *
-     * <p>The callback will be invoked whenever the width of the molecules data table view changes,
-     * receiving the new width value.
-     *
-     * @param aCallback the callback to execute on table width change; receives the new width value;
-     *                  must not be null
-     */
-    public void setOnTableWidthChanged(Consumer<Number> aCallback) {
-        this.moleculesDataTableView.widthProperty().addListener(
-                (observable, oldValue, newValue) -> aCallback.accept(newValue)
-        );
     }
     /**
      * Binds the visibility of the cancel fragmentation button to an external boolean property.
@@ -304,8 +290,6 @@ public class MoleculesTabView extends GridTabForTableView {
      *
      * @param aProperty the boolean property to bind to the cancel button's visibility;
      *                  must not be null
-     *
-     * @throws IllegalArgumentException if aProperty is null
      */
     public void bindCancelFragmentationButtonVisibility(BooleanProperty aProperty) {
         this.cancelFragmentationButton.visibleProperty().bind(aProperty);
