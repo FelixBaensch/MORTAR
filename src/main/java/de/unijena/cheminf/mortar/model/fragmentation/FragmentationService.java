@@ -329,12 +329,12 @@ public class FragmentationService {
             tmpMolsToFragment.clear();
             //iterate through all initial molecules
             for (MoleculeDataModel tmpMolecule : aListOfMolecules) {
-                Set<FragmentDataModel> tmpNewFragmentsOfMol = new HashSet<>();
-                HashMap<String, Integer> tmpNewFragmentFrequenciesOfMol = new HashMap<>(tmpMolecule.getFragmentsOfSpecificFragmentation(tmpPipelineFragmentationName).size() * 2);
-                //check if molecule has undergone fragmentation (redundant)
+                //check if molecule has undergone fragmentation; must be done before accessing its fragments, which are null otherwise
                 if (!tmpMolecule.hasMoleculeUndergoneSpecificFragmentation(tmpPipelineFragmentationName)) {
                     continue;
                 }
+                Set<FragmentDataModel> tmpNewFragmentsOfMol = new HashSet<>();
+                HashMap<String, Integer> tmpNewFragmentFrequenciesOfMol = new HashMap<>(tmpMolecule.getFragmentsOfSpecificFragmentation(tmpPipelineFragmentationName).size() * 2);
                 // get fragments of molecules in a new list
                 List<FragmentDataModel> tmpFragmentsOfMolList = new ArrayList<>(tmpMolecule.getFragmentsOfSpecificFragmentation(tmpPipelineFragmentationName));
                 //clear fragments in molecule, child fragments will be added later
