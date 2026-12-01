@@ -151,10 +151,10 @@ open class LocalWinDeploy @Inject constructor(
      * - `lib` directory to `in/lib`, minus the JavaFX artifacts of the non-Windows platforms
      * - `tutorial` directory to `in/tutorial`
      *
-     * Also copies the icon file `Images/Mortar_Logo_Icon1.ico` to `in/icon/Mortar_Logo_Icon1.ico` if it exists.
+     * Also copies the icon file `Images/Mortar_Logo_Icon1.ico` from the project root to `in/icon/Mortar_Logo_Icon1.ico`.
      *
      * @throws IllegalArgumentException if one of the `bin`, `lib`, or `tutorial` directories of the installed
-     * distribution is missing
+     * distribution or the icon file is missing
      */
     private fun copyFiles() {
         logger.lifecycle("Copying files...")
@@ -186,8 +186,11 @@ open class LocalWinDeploy @Inject constructor(
         }
         DeployUtil.copyDir(File(tmpInstallDir, "tutorial"), File(tmpWinDeployDir, "in/tutorial"))
 
-        File(MortarBundle.message(PropertyNames.ICON_PATH_WINDOWS)).takeIf { it.exists() }
-            ?.copyTo(File(tmpWinDeployDir, "in/icon/Mortar_Logo_Icon1.ico"), true)
+        //resolved against the project root, not the working directory of the Gradle daemon
+        val tmpIconFile = File(project.rootDir, MortarBundle.message(PropertyNames.ICON_PATH_WINDOWS))
+        //the Inno Setup script requires the icon, so fail here instead of late and unclearly in the compiler
+        require(tmpIconFile.isFile) { "Windows icon file not found: ${tmpIconFile.absolutePath}" }
+        tmpIconFile.copyTo(File(tmpWinDeployDir, "in/icon/Mortar_Logo_Icon1.ico"), true)
     }
 
     /**
