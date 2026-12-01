@@ -1,4 +1,8 @@
 #define thisAppName "MORTAR"
+; thisJreDirName is passed in by the localWinDeploy Gradle task; this default only applies to manual compiles
+#ifndef thisJreDirName
+  #define thisJreDirName "jdk-21.0.1_12_jre"
+#endif
 
 [Setup]
 WizardStyle=modern
@@ -33,7 +37,7 @@ Name: "{app}"
 [Files]
 ; Place any regular files here
 Source: ".\in\bin\*"; DestDir: "{app}\bin"; Flags: ignoreversion recursesubdirs createallsubdirs;
-Source: ".\in\{#thisJreDirName}\*"; DestDir: "{app}\{#thisJreDirName}";Flags: ignoreversion recursesubdirs createallsubdirs;
+Source: ".\in\{#thisJreDirName}\*"; DestDir: "{app}\{#thisJreDirName}"; Flags: ignoreversion recursesubdirs createallsubdirs;
 Source: ".\in\lib\*"; DestDir: "{app}\lib"; Flags: ignoreversion recursesubdirs createallsubdirs;
 Source: ".\in\tutorial\*"; DestDir: "{app}\tutorial"; Flags: ignoreversion recursesubdirs createallsubdirs;
 Source: ".\in\icon\*"; DestDir: "{app}\icon"; Flags: ignoreversion recursesubdirs createallsubdirs;

@@ -42,11 +42,12 @@ import javax.inject.Inject
  * This task automates the process of preparing a Windows installer for the application.
  * It performs the following steps:
  * 1. Checks for Inno Setup 6 installation.
- * 2. Creates the required directory structure under the build directory.
- * 3. Copies application binaries, libraries, tutorials, and icon files.
- * 4. Copies the Inno Setup script and license file.
- * 5. Downloads and extracts the JRE if not already present.
- * 6. Compiles the Inno Setup script to generate the installer.
+ * 2. Checks that the distribution, start scripts, icon, license file, and Inno Setup script exist.
+ * 3. Creates the required directory structure under the build directory.
+ * 4. Copies application binaries, libraries, tutorials, and the icon file.
+ * 5. Copies the Inno Setup script and license file.
+ * 6. Downloads and extracts the JRE if not already present.
+ * 7. Compiles the Inno Setup script to generate the installer.
  *
  * Note: This task requires Inno Setup 6 to be installed at the default location
  * (`C:\Program Files (x86)\Inno Setup 6\iscc.exe`).
@@ -68,11 +69,12 @@ open class LocalWinDeploy @Inject constructor(
      *
      * This task performs the following steps:
      * 1. Checks if Inno Setup 6 is installed.
-     * 2. Creates the required directory structure.
-     * 3. Copies necessary files for deployment.
-     * 4. Copies the Inno Setup script and license file.
-     * 5. Downloads and extracts the JRE if not present.
-     * 6. Compiles the Inno Setup script to build the installer.
+     * 2. Checks that all input files exist, before any staged files are deleted.
+     * 3. Creates the required directory structure.
+     * 4. Copies necessary files for deployment.
+     * 5. Copies the Inno Setup script and license file.
+     * 6. Downloads and extracts the JRE if not present.
+     * 7. Compiles the Inno Setup script to build the installer.
      *
      */
     @TaskAction
@@ -107,7 +109,8 @@ open class LocalWinDeploy @Inject constructor(
     /**
      * Checks that the files copied by [copyFiles] and [copyInnoScript] exist: the `bin`, `lib`, and `tutorial`
      * directories of the installed distribution, which must not be empty, the Windows start scripts `MORTAR.bat` and
-     * `MORTAR_20GB.bat` that the installer's shortcuts point to, the Windows icon file, and the license file.
+     * `MORTAR_20GB.bat` that the installer's shortcuts point to, the Windows icon file, the license file, and the
+     * Inno Setup script.
      *
      * This runs before [createDirectories] empties the staging directories, so that a run with missing inputs fails
      * without deleting the files staged by an earlier run. Without this check, a missing or empty distribution
@@ -116,8 +119,10 @@ open class LocalWinDeploy @Inject constructor(
      * with a broken shortcut.
      *
      * @throws IllegalStateException if one of the directories is missing or empty, or one of the files is missing
+     * @throws RuntimeException if no Inno Setup script is found, see [findInnoScript]
      */
     private fun ensureInputFilesAreAvailable() {
+        findInnoScript()
         val tmpInstallDir = getInstallDir()
         listOf("bin", "lib", "tutorial").forEach { tmpDirName ->
             val tmpDir = File(tmpInstallDir, tmpDirName)
