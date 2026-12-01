@@ -193,6 +193,13 @@ public class FragmentationTask implements Callable<FragmentationTaskResult> {
                     }
                     tmpFragmentFrequenciesOfMoleculeMap.merge(tmpSmiles, 1, Integer::sum);
                 }
+                // if SMILES generation failed for all fragments, the molecule effectively produced no fragments
+                if (tmpNewFragmentsOfMolMap.isEmpty()) {
+                    tmpMolecule.getAllFragments().put(this.fragmentationName, new ArrayList<>(0));
+                    tmpMolecule.getFragmentFrequencies().put(this.fragmentationName, new HashMap<>(0));
+                    tmpMoleculeProducedNoFragmentsCounter++;
+                    continue;
+                }
                 // phase 2: register the fragments in the shared map and update their counts; these operations do not
                 // fail in practice, so the shared state stays consistent with this molecule's results
                 List<FragmentDataModel> tmpFragmentsOfMolList = new ArrayList<>(tmpNewFragmentsOfMolMap.size());
