@@ -220,6 +220,10 @@ If you are not sure about the contribution process, please contact us via email,
 * Chemistry Development Kit (CDK) version 2.14.1
     * [Chemistry Development Kit on GitHub](https://cdk.github.io/)
     * License: GNU Lesser General Public License 2.1
+<!-- TODO: update cdk-scaffold to 2.14.x as soon as it is released (see gradle/libs.versions.toml) -->
+* CDK-Scaffold version 2.13 (no release for CDK 2.14.x available yet)
+    * [CDK-Scaffold on GitHub](https://github.com/cdk/cdk-scaffold)
+    * License: GNU Lesser General Public License 2.1
 * MolWURCS version 0.12.1
   * [MolWURCS GitLab repository](https://gitlab.com/glycoinfo/molwurcs)
   * License: Unknown
