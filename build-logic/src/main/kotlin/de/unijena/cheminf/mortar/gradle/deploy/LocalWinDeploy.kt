@@ -113,16 +113,16 @@ open class LocalWinDeploy @Inject constructor(
      * silently produce an installer without the application, and a missing icon would make the Inno Setup compiler
      * fail late with an unclear error, since the script requires it.
      *
-     * @throws IllegalArgumentException if one of the directories or the icon file is missing
+     * @throws IllegalStateException if one of the directories or the icon file is missing
      */
     private fun ensureInputFilesAreAvailable() {
         val tmpInstallDir = getInstallDir()
         listOf("bin", "lib", "tutorial").forEach { tmpDirName ->
             val tmpDir = File(tmpInstallDir, tmpDirName)
-            require(tmpDir.isDirectory) { "Distribution directory not found. Run installDist first: ${tmpDir.absolutePath}" }
+            check(tmpDir.isDirectory) { "Distribution directory not found. Run installDist first: ${tmpDir.absolutePath}" }
         }
         val tmpIconFile = getWindowsIconFile()
-        require(tmpIconFile.isFile) { "Windows icon file not found: ${tmpIconFile.absolutePath}" }
+        check(tmpIconFile.isFile) { "Windows icon file not found: ${tmpIconFile.absolutePath}" }
     }
 
     /**
