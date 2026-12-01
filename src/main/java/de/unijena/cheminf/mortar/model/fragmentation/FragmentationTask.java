@@ -209,7 +209,8 @@ public class FragmentationTask implements Callable<FragmentationTaskResult> {
                         tmpFragmentDataModel = tmpEntry.getValue();
                     }
                     // increase the absolute frequency of this fragment by its number of occurrences - operation is atomic!
-                    tmpFragmentDataModel.increaseAbsoluteFrequency(tmpFragmentFrequenciesOfMoleculeMap.get(tmpSmiles));
+                    int tmpFrequencyInMolecule = tmpFragmentFrequenciesOfMoleculeMap.get(tmpSmiles);
+                    tmpFragmentDataModel.increaseAbsoluteFrequency(tmpFrequencyInMolecule);
                     // increment molecule frequency of this fragment - operation is atomic!
                     tmpFragmentDataModel.incrementMoleculeFrequency();
                     // add the initial molecule as a parent molecule
