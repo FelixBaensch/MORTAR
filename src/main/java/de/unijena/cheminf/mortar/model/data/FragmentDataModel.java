@@ -137,6 +137,21 @@ public class FragmentDataModel extends MoleculeDataModel {
     }
     //
     /**
+     * Increases the absolute frequency by the given number and returns it.
+     * This operation is atomic because AtomicInteger is used internally.
+     *
+     * @param anIncrement number to add to the absolute frequency, must not be negative
+     * @return increased absolute frequency
+     * @throws IllegalArgumentException if the given number is negative
+     */
+    public final int increaseAbsoluteFrequency(int anIncrement) throws IllegalArgumentException {
+        if (anIncrement < 0) {
+            throw new IllegalArgumentException("Increment must not be negative but is " + anIncrement);
+        }
+        return this.absoluteFrequency.addAndGet(anIncrement);
+    }
+    //
+    /**
      * Increases the molecule frequency by one and returns it.
      * This operation is atomic because AtomicInteger is used internally.
      *

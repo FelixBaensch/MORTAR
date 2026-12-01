@@ -40,7 +40,6 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.Callable;
-import java.util.concurrent.locks.ReentrantLock;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
@@ -53,11 +52,6 @@ import java.util.logging.Logger;
  */
 public class FragmentationTask implements Callable<FragmentationTaskResult> {
     //<editor-fold desc="private static final class constants" defaultstate="collapsed">
-    /**
-     * Lock to be used when updating the shared fragmentsHashTable. Needs to be static to be shared between all task
-     * objects.
-     */
-    private static final ReentrantLock LOCK = new ReentrantLock(true);
     /**
      * Logger of this class.
      */
@@ -111,10 +105,13 @@ public class FragmentationTask implements Callable<FragmentationTaskResult> {
     }
     //
     /**
-     * Applies the IMoleculeFragmenter.fragment(IAtomContainer container) method on all given
-     * molecules and counts the occurring exceptions.
+     * Applies the IMoleculeFragmenter.fragmentMolecule(IAtomContainer aMolecule) method on all given molecules,
+     * stores the results on the molecules and in the shared fragments map, and counts the outcomes. Every molecule
+     * receives a (possibly empty) fragment list and frequency map for this fragmentation and is counted in exactly
+     * one of the molecule counters of the returned result.
      *
-     * @return the number of occurred exceptions
+     * @return counters of the fragmentation outcomes (see {@link FragmentationTaskResult}), or null if the thread was
+     *         interrupted
      * @throws Exception if unable to compute a result (copied from doc in Callable interface)
      */
     @Override
@@ -139,7 +136,7 @@ public class FragmentationTask implements Callable<FragmentationTaskResult> {
                 }
                 catch(CDKException anException) {
                     tmpMoleculeFailedGetAtomContainerCounter++;
-                    Logger.getLogger(MoleculeDataModel.class.getName()).log(
+                    FragmentationTask.LOGGER.log(
                             Level.SEVERE, String.format("%s Molecule name: %s", anException.toString(), tmpMolecule.getName()), anException);
                     // like in all other cases, the molecule gets empty results for this fragmentation so that it is
                     // marked as having undergone it and later accesses to its results do not return null
@@ -211,11 +208,8 @@ public class FragmentationTask implements Callable<FragmentationTaskResult> {
                     if (tmpFragmentDataModel == null) {
                         tmpFragmentDataModel = tmpEntry.getValue();
                     }
-                    // increment the absolute frequency of this fragment once per occurrence - operation is atomic!
-                    int tmpFrequencyInMolecule = tmpFragmentFrequenciesOfMoleculeMap.get(tmpSmiles);
-                    for (int i = 0; i < tmpFrequencyInMolecule; i++) {
-                        tmpFragmentDataModel.incrementAbsoluteFrequency();
-                    }
+                    // increase the absolute frequency of this fragment by its number of occurrences - operation is atomic!
+                    tmpFragmentDataModel.increaseAbsoluteFrequency(tmpFragmentFrequenciesOfMoleculeMap.get(tmpSmiles));
                     // increment molecule frequency of this fragment - operation is atomic!
                     tmpFragmentDataModel.incrementMoleculeFrequency();
                     // add the initial molecule as a parent molecule
