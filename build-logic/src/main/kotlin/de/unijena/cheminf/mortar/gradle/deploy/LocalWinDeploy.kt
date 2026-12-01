@@ -152,13 +152,23 @@ open class LocalWinDeploy @Inject constructor(
      * - `tutorial` directory to `in/tutorial`
      *
      * Also copies the icon file `Images/Mortar_Logo_Icon1.ico` to `in/icon/Mortar_Logo_Icon1.ico` if it exists.
+     *
+     * @throws IllegalArgumentException if one of the `bin`, `lib`, or `tutorial` directories of the installed
+     * distribution is missing
      */
     private fun copyFiles() {
         logger.lifecycle("Copying files...")
-        
-        val tmpInstallDir = File("build/install/MORTAR")
+
         val tmpBuildDir = project.layout.buildDirectory.asFile.get()
+        //resolved against the build directory, not the working directory of the Gradle daemon
+        val tmpInstallDir = File(tmpBuildDir, "install/MORTAR")
         val tmpWinDeployDir = File(tmpBuildDir, "winDeploy")
+        //the staging directories were emptied in createDirectories(), so a missing source directory would silently
+        //produce an installer without the application
+        listOf("bin", "lib", "tutorial").forEach { tmpDirName ->
+            val tmpDir = File(tmpInstallDir, tmpDirName)
+            require(tmpDir.isDirectory) { "Distribution directory not found. Run installDist first: ${tmpDir.absolutePath}" }
+        }
 
         // Remove unnecessary unix start scripts
         if (!File(tmpInstallDir, "bin/MORTAR").delete()) {
