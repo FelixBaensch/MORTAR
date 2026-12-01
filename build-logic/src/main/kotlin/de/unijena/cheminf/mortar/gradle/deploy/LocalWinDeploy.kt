@@ -121,7 +121,9 @@ open class LocalWinDeploy @Inject constructor(
         val tmpInstallDir = getInstallDir()
         listOf("bin", "lib", "tutorial").forEach { tmpDirName ->
             val tmpDir = File(tmpInstallDir, tmpDirName)
-            check(tmpDir.isDirectory) { "Distribution directory not found. Run installDist first: ${tmpDir.absolutePath}" }
+            //installDist has already run as a dependency of this task, so a missing directory means that it did not
+            //produce the expected layout, not that it has to be run first
+            check(tmpDir.isDirectory) { "The installDist task did not produce the expected distribution directory: ${tmpDir.absolutePath}" }
             check(!tmpDir.listFiles().isNullOrEmpty()) { "Distribution directory is empty: ${tmpDir.absolutePath}" }
         }
         listOf("MORTAR.bat", "MORTAR_20GB.bat").forEach { tmpScriptName ->
@@ -203,7 +205,7 @@ open class LocalWinDeploy @Inject constructor(
      * The target subdirectories `in/bin`, `in/lib`, and `in/tutorial` have already been emptied by [createDirectories].
      *
      * Copies the following from `build/install/MORTAR` to the corresponding `winDeploy/in` subdirectories:
-     * - `bin` directory to `in/bin`
+     * - `bin` directory to `in/bin`, minus the Unix start scripts `MORTAR` and `MORTAR_20GB`
      * - `lib` directory to `in/lib`, minus the JavaFX artifacts of the non-Windows platforms
      * - `tutorial` directory to `in/tutorial`
      *
@@ -218,15 +220,12 @@ open class LocalWinDeploy @Inject constructor(
         val tmpInstallDir = getInstallDir()
         val tmpWinDeployDir = File(tmpBuildDir, "winDeploy")
 
-        // Remove unnecessary unix start scripts
-        if (!File(tmpInstallDir, "bin/MORTAR").delete()) {
-            logger.lifecycle("Unix MORTAR start script not deleted, this can have several reasons, like not running clean before deploy.")
+        //the Unix start scripts are not needed in a Windows installer; they are left out while copying instead of being
+        //deleted, so that the output of installDist stays intact for other tasks and later runs
+        val tmpUnixStartScriptNames = setOf("MORTAR", "MORTAR_20GB")
+        DeployUtil.copyDir(File(tmpInstallDir, "bin"), File(tmpWinDeployDir, "in/bin")) { tmpFile ->
+            tmpFile.name !in tmpUnixStartScriptNames
         }
-        if (!File(tmpInstallDir, "bin/MORTAR_20GB").delete()) {
-            logger.lifecycle("Unix MORTAR start script not deleted, this can have several reasons, like not running clean before deploy.")
-        }
-
-        DeployUtil.copyDir(File(tmpInstallDir, "bin"), File(tmpWinDeployDir, "in/bin"))
         //the distribution carries the JavaFX natives of every supported platform so it stays portable; a Windows
         //installer only ever loads the Windows ones, so the other four classifiers are dead weight in the .exe
         DeployUtil.copyDir(File(tmpInstallDir, "lib"), File(tmpWinDeployDir, "in/lib")) { tmpFile ->
