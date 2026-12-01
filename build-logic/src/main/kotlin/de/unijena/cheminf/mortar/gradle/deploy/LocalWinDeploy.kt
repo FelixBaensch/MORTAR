@@ -79,6 +79,7 @@ open class LocalWinDeploy @Inject constructor(
     fun deploy() {
         require(DeployUtil.isWindows()) { MortarBundle.message(PropertyNames.MSG_LOCAL_DEPLOY_RUN_ON_WINDOWS) }
         ensureInnoSetupIsAvailable()
+        ensureInputFilesAreAvailable()
         createDirectories()
         copyFiles()
         copyInnoScript()
@@ -102,6 +103,45 @@ open class LocalWinDeploy @Inject constructor(
             throw RuntimeException(MortarBundle.message(PropertyNames.MSG_INNO_SETUP_NOT_FOUND))
         }
     }
+
+    /**
+     * Checks that the files copied by [copyFiles] exist: the `bin`, `lib`, and `tutorial` directories of the installed
+     * distribution and the Windows icon file.
+     *
+     * This runs before [createDirectories] empties the staging directories, so that a run with missing inputs fails
+     * without deleting the files staged by an earlier run. Without this check, a missing distribution directory would
+     * silently produce an installer without the application, and a missing icon would make the Inno Setup compiler
+     * fail late with an unclear error, since the script requires it.
+     *
+     * @throws IllegalArgumentException if one of the directories or the icon file is missing
+     */
+    private fun ensureInputFilesAreAvailable() {
+        val tmpInstallDir = getInstallDir()
+        listOf("bin", "lib", "tutorial").forEach { tmpDirName ->
+            val tmpDir = File(tmpInstallDir, tmpDirName)
+            require(tmpDir.isDirectory) { "Distribution directory not found. Run installDist first: ${tmpDir.absolutePath}" }
+        }
+        val tmpIconFile = getWindowsIconFile()
+        require(tmpIconFile.isFile) { "Windows icon file not found: ${tmpIconFile.absolutePath}" }
+    }
+
+    /**
+     * Returns the directory that `installDist` installs the distribution to.
+     *
+     * It is resolved against the build directory, not the working directory of the Gradle daemon.
+     *
+     * @return the `install/MORTAR` directory under the build directory
+     */
+    private fun getInstallDir(): File = File(project.layout.buildDirectory.asFile.get(), "install/MORTAR")
+
+    /**
+     * Returns the Windows icon file.
+     *
+     * It is resolved against the project root, not the working directory of the Gradle daemon.
+     *
+     * @return the icon file `Images/Mortar_Logo_Icon1.ico` in the project root
+     */
+    private fun getWindowsIconFile(): File = File(project.rootDir, MortarBundle.message(PropertyNames.ICON_PATH_WINDOWS))
 
     /**
      * Creates the required directory structure for Windows deployment.
@@ -153,22 +193,14 @@ open class LocalWinDeploy @Inject constructor(
      *
      * Also copies the icon file `Images/Mortar_Logo_Icon1.ico` from the project root to `in/icon/Mortar_Logo_Icon1.ico`.
      *
-     * @throws IllegalArgumentException if one of the `bin`, `lib`, or `tutorial` directories of the installed
-     * distribution or the icon file is missing
+     * The existence of all these inputs has already been checked by [ensureInputFilesAreAvailable].
      */
     private fun copyFiles() {
         logger.lifecycle("Copying files...")
 
         val tmpBuildDir = project.layout.buildDirectory.asFile.get()
-        //resolved against the build directory, not the working directory of the Gradle daemon
-        val tmpInstallDir = File(tmpBuildDir, "install/MORTAR")
+        val tmpInstallDir = getInstallDir()
         val tmpWinDeployDir = File(tmpBuildDir, "winDeploy")
-        //the staging directories were emptied in createDirectories(), so a missing source directory would silently
-        //produce an installer without the application
-        listOf("bin", "lib", "tutorial").forEach { tmpDirName ->
-            val tmpDir = File(tmpInstallDir, tmpDirName)
-            require(tmpDir.isDirectory) { "Distribution directory not found. Run installDist first: ${tmpDir.absolutePath}" }
-        }
 
         // Remove unnecessary unix start scripts
         if (!File(tmpInstallDir, "bin/MORTAR").delete()) {
@@ -186,11 +218,7 @@ open class LocalWinDeploy @Inject constructor(
         }
         DeployUtil.copyDir(File(tmpInstallDir, "tutorial"), File(tmpWinDeployDir, "in/tutorial"))
 
-        //resolved against the project root, not the working directory of the Gradle daemon
-        val tmpIconFile = File(project.rootDir, MortarBundle.message(PropertyNames.ICON_PATH_WINDOWS))
-        //the Inno Setup script requires the icon, so fail here instead of late and unclearly in the compiler
-        require(tmpIconFile.isFile) { "Windows icon file not found: ${tmpIconFile.absolutePath}" }
-        tmpIconFile.copyTo(File(tmpWinDeployDir, "in/icon/Mortar_Logo_Icon1.ico"), true)
+        getWindowsIconFile().copyTo(File(tmpWinDeployDir, "in/icon/Mortar_Logo_Icon1.ico"), true)
     }
 
     /**
