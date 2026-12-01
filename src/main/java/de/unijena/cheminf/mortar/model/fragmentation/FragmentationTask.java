@@ -141,6 +141,10 @@ public class FragmentationTask implements Callable<FragmentationTaskResult> {
                     tmpMoleculeFailedGetAtomContainerCounter++;
                     Logger.getLogger(MoleculeDataModel.class.getName()).log(
                             Level.SEVERE, String.format("%s Molecule name: %s", anException.toString(), tmpMolecule.getName()), anException);
+                    // like in all other cases, the molecule gets empty results for this fragmentation so that it is
+                    // marked as having undergone it and later accesses to its results do not return null
+                    tmpMolecule.getAllFragments().put(this.fragmentationName, new ArrayList<>(0));
+                    tmpMolecule.getFragmentFrequencies().put(this.fragmentationName, new HashMap<>(0));
                     continue;
                 }
                 //returns true if the molecule cannot be fragmented, so it gets empty lists and maps for this fragmentation
