@@ -43,12 +43,12 @@ import java.util.concurrent.ConcurrentHashMap;
  *
  * @author Jonas Schaub
  */
-class FragmentationTaskTest {
+class FragmentationTaskMoleculeCountersTest {
     /**
-     * Constructor that sets the default locale to british english, which is needed because the fragmenters load their
+     * Constructor that sets the default locale to British English, which is needed because the fragmenters load their
      * settings tooltips from the message bundle.
      */
-    public FragmentationTaskTest() {
+    public FragmentationTaskMoleculeCountersTest() {
         Locale.setDefault(Locale.of("en", "GB"));
     }
     //
