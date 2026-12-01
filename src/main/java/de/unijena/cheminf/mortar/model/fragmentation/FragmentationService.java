@@ -1172,11 +1172,19 @@ public class FragmentationService {
                 - tmpUnexpectedExceptionsCounter
                 - tmpMoleculeFailedGetAtomContainerCounter;
         if (tmpUnaccountedMoleculesNr > 0) {
+            // can happen legitimately if a task failed as a whole, e.g. because of an OutOfMemoryError
             FragmentationService.LOGGER.log(Level.WARNING,
                     "The relevant fragmentation counters do not sum up to " +
                     "the total nr. of molecules that were submitted for fragmentation! " +
                     "{0} molecules are unaccounted for!",
                     new Object[]{tmpUnaccountedMoleculesNr});
+        } else if (tmpUnaccountedMoleculesNr < 0) {
+            // every molecule should be counted exactly once, so this indicates a bug in the counting or task partitioning
+            FragmentationService.LOGGER.log(Level.SEVERE,
+                    "The relevant fragmentation counters sum up to more than " +
+                    "the total nr. of molecules that were submitted for fragmentation! " +
+                    "{0} molecules were counted more than once, this indicates a bug!",
+                    new Object[]{-tmpUnaccountedMoleculesNr});
         }
         this.executorService.shutdown();
         tmpMemoryConsumption = (Runtime.getRuntime().totalMemory() - Runtime.getRuntime().freeMemory()) / (1024*1024);
