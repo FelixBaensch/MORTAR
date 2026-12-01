@@ -105,24 +105,33 @@ open class LocalWinDeploy @Inject constructor(
     }
 
     /**
-     * Checks that the files copied by [copyFiles] exist: the `bin`, `lib`, and `tutorial` directories of the installed
-     * distribution and the Windows icon file.
+     * Checks that the files copied by [copyFiles] and [copyInnoScript] exist: the `bin`, `lib`, and `tutorial`
+     * directories of the installed distribution, which must not be empty, the Windows start scripts `MORTAR.bat` and
+     * `MORTAR_20GB.bat` that the installer's shortcuts point to, the Windows icon file, and the license file.
      *
      * This runs before [createDirectories] empties the staging directories, so that a run with missing inputs fails
-     * without deleting the files staged by an earlier run. Without this check, a missing distribution directory would
-     * silently produce an installer without the application, and a missing icon would make the Inno Setup compiler
-     * fail late with an unclear error, since the script requires it.
+     * without deleting the files staged by an earlier run. Without this check, a missing or empty distribution
+     * directory, or a missing icon or license file, would make the Inno Setup compiler fail late with an unclear
+     * error, since the script requires all of them, and a missing start script would silently produce an installer
+     * with a broken shortcut.
      *
-     * @throws IllegalStateException if one of the directories or the icon file is missing
+     * @throws IllegalStateException if one of the directories is missing or empty, or one of the files is missing
      */
     private fun ensureInputFilesAreAvailable() {
         val tmpInstallDir = getInstallDir()
         listOf("bin", "lib", "tutorial").forEach { tmpDirName ->
             val tmpDir = File(tmpInstallDir, tmpDirName)
             check(tmpDir.isDirectory) { "Distribution directory not found. Run installDist first: ${tmpDir.absolutePath}" }
+            check(!tmpDir.listFiles().isNullOrEmpty()) { "Distribution directory is empty: ${tmpDir.absolutePath}" }
+        }
+        listOf("MORTAR.bat", "MORTAR_20GB.bat").forEach { tmpScriptName ->
+            val tmpScript = File(tmpInstallDir, "bin/$tmpScriptName")
+            check(tmpScript.isFile) { "Windows start script not found: ${tmpScript.absolutePath}" }
         }
         val tmpIconFile = getWindowsIconFile()
         check(tmpIconFile.isFile) { "Windows icon file not found: ${tmpIconFile.absolutePath}" }
+        val tmpLicenseFile = getLicenseFile()
+        check(tmpLicenseFile.isFile) { "License file not found: ${tmpLicenseFile.absolutePath}" }
     }
 
     /**
@@ -142,6 +151,13 @@ open class LocalWinDeploy @Inject constructor(
      * @return the icon file `Images/Mortar_Logo_Icon1.ico` in the project root
      */
     private fun getWindowsIconFile(): File = File(project.rootDir, MortarBundle.message(PropertyNames.ICON_PATH_WINDOWS))
+
+    /**
+     * Returns the license file that the Inno Setup script shows in the installer (`LicenseFile=LICENSE.txt`).
+     *
+     * @return the file `LICENSE.txt` in the project root
+     */
+    private fun getLicenseFile(): File = File(project.rootDir, "LICENSE.txt")
 
     /**
      * Creates the required directory structure for Windows deployment.
@@ -225,7 +241,8 @@ open class LocalWinDeploy @Inject constructor(
      * Copies the Inno Setup script and license file to the `winDeploy` directory.
      *
      * - Finds the `.iss` script file using [findInnoScript] and copies it to `winDeploy`.
-     * - Copies `LICENSE.txt` from the project root to `winDeploy` if it exists.
+     * - Copies `LICENSE.txt` from the project root to `winDeploy`. Its existence has already been checked by
+     *   [ensureInputFilesAreAvailable], since the script requires it.
      *
      * This step is important because the paths in the Inno Setup script are relative to the
      * script's location.
@@ -239,10 +256,7 @@ open class LocalWinDeploy @Inject constructor(
 
         tmpScriptFile.copyTo(tmpTargetScript, true)
 
-        val tmpLicenseFile = File(project.rootDir, "LICENSE.txt")
-        if (tmpLicenseFile.exists()) {
-            tmpLicenseFile.copyTo(File(tmpWinDeployDir, "LICENSE.txt"), true)
-        }
+        getLicenseFile().copyTo(File(tmpWinDeployDir, "LICENSE.txt"), true)
     }
 
     /**
@@ -267,13 +281,17 @@ open class LocalWinDeploy @Inject constructor(
         val appVersion = MortarBundle.message(PropertyNames.APP_VERSION)
         // Resolve AppId from YAML (create file and mapping if missing)
         val appGuid = getOrCreateAppIdForVersion(appVersion)
-        // Call Inno Setup, passing both defines via command line
+        // The JRE directory name is passed in, so that the script packages exactly the directory that downloadJRE()
+        // prepared and the start scripts point to, instead of a hard-coded name that can go out of sync
+        val tmpJreDirName = MortarBundle.message(PropertyNames.LOCAL_DEPLOY_WIN_JRE_DIR_NAME)
+        // Call Inno Setup, passing the defines via command line
         execOperations.exec {
             workingDir = tmpWinDeployDir
             commandLine(
                 MortarBundle.message(PropertyNames.LOCAL_DEPLOY_WIN_INNO_SETUP_COMPILER_PATH),
                 "/DthisAppVersion=$appVersion",
                 "/DthisAppId=$appGuid",
+                "/DthisJreDirName=$tmpJreDirName",
                 tmpScriptFile.absolutePath
             )
         }
