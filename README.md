@@ -217,7 +217,7 @@ If you are not sure about the contribution process, please contact us via email,
 * JavaFX version 21.0.1
   * [Open JavaFX](https://openjfx.io)
   * GNU General Public License (GPL) Version 2
-* Chemistry Development Kit (CDK) version 2.13
+* Chemistry Development Kit (CDK) version 2.14.1
     * [Chemistry Development Kit on GitHub](https://cdk.github.io/)
     * License: GNU Lesser General Public License 2.1
 * MolWURCS version 0.12.1
