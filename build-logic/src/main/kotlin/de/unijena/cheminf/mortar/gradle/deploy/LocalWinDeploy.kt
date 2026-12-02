@@ -26,7 +26,6 @@ package de.unijena.cheminf.mortar.gradle.deploy
 
 import de.unijena.cheminf.mortar.gradle.bundle.MortarBundle
 import de.unijena.cheminf.mortar.gradle.bundle.gen.PropertyNames
-import de.unijena.cheminf.mortar.gradle.util.DeployUtil
 
 import org.gradle.api.DefaultTask
 import org.gradle.api.file.DirectoryProperty
@@ -56,15 +55,18 @@ import javax.inject.Inject
  *   and the non-Windows JavaFX jars, the icon, and the JRE to [stagingDirectory] and removes everything else there.
  * - `resolveWinAppId` writes the installer's AppId for the application version to [appIdFile] ([ResolveWinAppId]).
  *
+ * This task depends on `checkWinDeployPreconditions` ([CheckWinDeployPreconditions]), which checks that the build runs
+ * on Windows and that Inno Setup 6 is installed before the JRE is downloaded and the files are staged.
+ *
  * Since all inputs and outputs are declared, Gradle skips the task if nothing changed since the last run and it does
- * not access the project at execution time, as required by the configuration cache.
+ * not access the project at execution time, as required by the configuration cache. The Inno Setup installation is an
+ * input as well, so an upgraded Inno Setup builds the installer again.
  *
  * Steps of this task:
- * 1. Checks that it runs on Windows and that Inno Setup 6 is installed.
- * 2. Checks that the staging directory contains everything the installer needs.
- * 3. Copies the Inno Setup script and the license file to [workingDirectory], because the paths in the script are
+ * 1. Checks that the staging directory contains everything the installer needs.
+ * 2. Copies the Inno Setup script and the license file to [workingDirectory], because the paths in the script are
  *    relative to its location.
- * 4. Empties [outputDirectory] and compiles the Inno Setup script into it.
+ * 3. Empties [outputDirectory] and compiles the Inno Setup script into it.
  *
  * Note: This task requires Inno Setup 6 to be installed at the default location
  * (`C:\Program Files (x86)\Inno Setup 6\iscc.exe`).
@@ -111,10 +113,18 @@ abstract class LocalWinDeploy @Inject constructor(
     abstract val jreDirName: Property<String>
 
     /**
-     * Path of the Inno Setup compiler `iscc.exe`.
+     * The Inno Setup compiler `iscc.exe`; it is part of [innoSetupDirectory], which is tracked as an input.
      */
-    @get:Input
-    abstract val innoSetupCompilerPath: Property<String>
+    @get:Internal
+    abstract val innoSetupCompiler: RegularFileProperty
+
+    /**
+     * The Inno Setup installation directory that contains [innoSetupCompiler]. Its whole content is an input, because
+     * not only the compiler but also e.g. the installer stub `Setup.e32` determines the generated installer.
+     */
+    @get:InputDirectory
+    @get:PathSensitive(PathSensitivity.RELATIVE)
+    abstract val innoSetupDirectory: DirectoryProperty
 
     /**
      * File that contains the installer's AppId for [appVersion], written by `resolveWinAppId`. It is an input, so the
@@ -149,8 +159,6 @@ abstract class LocalWinDeploy @Inject constructor(
      */
     @TaskAction
     fun deploy() {
-        require(DeployUtil.isWindows()) { MortarBundle.message(PropertyNames.MSG_LOCAL_DEPLOY_RUN_ON_WINDOWS) }
-        ensureInnoSetupIsAvailable()
         ensureStagedFilesAreComplete()
         copyInnoScript()
         compileInnoScript()
@@ -159,17 +167,6 @@ abstract class LocalWinDeploy @Inject constructor(
     //</editor-fold>
     //
     //<editor-fold desc="private methods">
-    /**
-     * Checks if Inno Setup 6 is installed by verifying the existence of `iscc.exe`.
-     *
-     * @throws RuntimeException if Inno Setup 6 is not found
-     */
-    private fun ensureInnoSetupIsAvailable() {
-        if (!File(innoSetupCompilerPath.get()).exists()) {
-            throw RuntimeException(MortarBundle.message(PropertyNames.MSG_INNO_SETUP_NOT_FOUND))
-        }
-    }
-
     /**
      * Checks that the staging directory contains everything the installer needs: the non-empty `bin`, `lib`,
      * `tutorial`, and JRE directories, the Windows start scripts `MORTAR.bat` and `MORTAR_20GB.bat` that the
@@ -226,7 +223,7 @@ abstract class LocalWinDeploy @Inject constructor(
         execOperations.exec {
             workingDir = workingDirectory.get().asFile
             commandLine(
-                innoSetupCompilerPath.get(),
+                innoSetupCompiler.get().asFile.absolutePath,
                 "/DthisAppVersion=$tmpAppVersion",
                 "/DthisAppId=$tmpAppGuid",
                 "/DthisJreDirName=${jreDirName.get()}",

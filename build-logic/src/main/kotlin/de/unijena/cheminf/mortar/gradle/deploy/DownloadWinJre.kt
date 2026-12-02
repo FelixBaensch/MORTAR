@@ -39,10 +39,12 @@ import java.io.File
 /**
  * Gradle task that downloads the Windows JRE packaged into the installer and extracts it to [jreDirectory].
  *
- * The JRE URL and the name of the top-level directory in the downloaded ZIP file are declared as inputs and the JRE
- * directory as output, so Gradle's up-to-date check decides whether the download is necessary: the task is skipped if
- * the configured JRE has already been downloaded and the JRE directory was not changed since, and runs again if the
- * URL changes or the JRE directory was modified or deleted. An outdated or incomplete JRE is therefore never packaged.
+ * The JRE URL, its expected SHA-256 checksum, and the name of the top-level directory in the downloaded ZIP file are
+ * declared as inputs and the JRE directory as output, so Gradle's up-to-date check decides whether the download is
+ * necessary: the task is skipped if the configured JRE has already been downloaded and the JRE directory was not
+ * changed since, and runs again if the configured JRE changes or the JRE directory was modified or deleted. The
+ * downloaded ZIP file is checked against the expected checksum before it is extracted. An outdated, incomplete, or
+ * manipulated JRE is therefore never packaged.
  *
  * @author Jonas Schaub
  */
@@ -54,6 +56,12 @@ abstract class DownloadWinJre : DefaultTask() {
      */
     @get:Input
     abstract val jreUrl: Property<String>
+
+    /**
+     * Expected SHA-256 checksum of the JRE ZIP file (hexadecimal, as published by Adoptium next to the ZIP file).
+     */
+    @get:Input
+    abstract val jreSha256: Property<String>
 
     /**
      * Name of the top-level directory in the downloaded ZIP file that contains the JRE.
@@ -73,7 +81,8 @@ abstract class DownloadWinJre : DefaultTask() {
      * Downloads the JRE ZIP file to this task's temporary directory, extracts it there, and moves the extracted JRE to
      * [jreDirectory], replacing its previous content.
      *
-     * @throws IllegalStateException if the ZIP file does not contain the expected directory or it is empty
+     * @throws IllegalStateException if the checksum of the ZIP file does not match [jreSha256], or the ZIP file does not
+     *     contain the expected directory or it is empty
      * @throws RuntimeException if the download, the extraction, or replacing the JRE directory fails
      */
     @TaskAction
@@ -87,6 +96,12 @@ abstract class DownloadWinJre : DefaultTask() {
         val tmpExtractionDir = File(tmpWorkDir, "extracted")
         logger.lifecycle("Downloading JRE from ${jreUrl.get()}...")
         DeployUtil.downloadFile(jreUrl.get(), tmpJreZip)
+        //a truncated or tampered download must never be packaged into the installer
+        val tmpActualSha256 = DeployUtil.sha256(tmpJreZip)
+        check(tmpActualSha256.equals(jreSha256.get().trim(), ignoreCase = true)) {
+            "The SHA-256 checksum of the downloaded JRE ZIP file ($tmpActualSha256) does not match the expected " +
+                    "checksum (${jreSha256.get().trim()}); the download may be incomplete or manipulated"
+        }
         DeployUtil.extractZip(tmpJreZip, tmpExtractionDir)
         val tmpExtractedJreDir = File(tmpExtractionDir, extractedDirName.get())
         check(!tmpExtractedJreDir.listFiles().isNullOrEmpty()) {
