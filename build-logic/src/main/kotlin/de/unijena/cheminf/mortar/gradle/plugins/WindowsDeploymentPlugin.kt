@@ -8,6 +8,7 @@ import de.unijena.cheminf.mortar.gradle.bundle.MortarBundle
 import de.unijena.cheminf.mortar.gradle.bundle.gen.PropertyNames
 import de.unijena.cheminf.mortar.gradle.deploy.DownloadWinJre
 import de.unijena.cheminf.mortar.gradle.deploy.LocalWinDeploy
+import de.unijena.cheminf.mortar.gradle.deploy.ResolveWinAppId
 
 import org.gradle.api.Plugin
 import org.gradle.api.Project
@@ -16,7 +17,7 @@ import org.gradle.api.tasks.Sync
 /**
  * A custom Gradle plugin designed for handling Windows-specific deployment tasks within a project.
  *
- * It registers three tasks that are wired through their declared inputs and outputs, so that Gradle runs only what is
+ * It registers four tasks that are wired through their declared inputs and outputs, so that Gradle runs only what is
  * necessary and skips everything that is up to date:
  * - `downloadWinJre` ([DownloadWinJre]) downloads the JRE packaged into the installer to `winDeploy/jre`. It only runs
  *   again if the configured JRE URL changes or the downloaded JRE was modified or deleted.
@@ -25,6 +26,9 @@ import org.gradle.api.tasks.Sync
  *   JavaFX jars of the non-Windows platforms, the icon, and the JRE. As a Sync task, it removes everything else from
  *   `winDeploy/in`, so no stale files of earlier runs (e.g. jars of outdated dependency versions) end up in the
  *   installer. It runs every time, because Gradle would not notice files added to `winDeploy/in` by something else.
+ * - `resolveWinAppId` ([ResolveWinAppId]) looks up the installer's AppId for the application version in `app-ids.yml`
+ *   (adding a new one for a new version) and writes it to `winDeploy/app-id.txt`. It runs every time, because it
+ *   reads and extends `app-ids.yml`, so a changed AppId makes `localWinDeploy` build the installer again.
  * - `localWinDeploy` ([LocalWinDeploy]) compiles the installer from the staged files to `winDeploy/out`.
  *
  * Preconditions for running `localWinDeploy`:
@@ -40,7 +44,7 @@ import org.gradle.api.tasks.Sync
 class WindowsDeploymentPlugin : Plugin<Project> {
     /**
      * Applies the custom plugin logic to the specified Gradle project by registering the `downloadWinJre`,
-     * `stageWinInstallerInput`, and `localWinDeploy` tasks.
+     * `stageWinInstallerInput`, `resolveWinAppId`, and `localWinDeploy` tasks.
      *
      * @param project the Gradle project to which the plugin is applied
      */
@@ -80,16 +84,24 @@ class WindowsDeploymentPlugin : Plugin<Project> {
                     into(tmpJreDirName)
                 }
             }
+            val tmpAppVersion = MortarBundle.message(PropertyNames.APP_VERSION)
+            val tmpResolveAppId = tasks.register("resolveWinAppId", ResolveWinAppId::class.java) {
+                group = tmpGroup
+                description = MortarBundle.message(PropertyNames.LOCAL_DEPLOY_WIN_APP_ID_DESC)
+                appVersion.set(tmpAppVersion)
+                appIdsYamlFile.set(layout.projectDirectory.file(
+                    MortarBundle.message(PropertyNames.LOCAL_DEPLOY_WIN_APP_ID_YAML_PATH)))
+                appIdFile.set(layout.buildDirectory.file("winDeploy/app-id.txt"))
+            }
             tasks.register("localWinDeploy", LocalWinDeploy::class.java) {
                 stagingDirectory.fileProvider(tmpStageInput.map { it.destinationDir })
                 innoScript.set(layout.projectDirectory.file(
                     "${MortarBundle.message(PropertyNames.LOCAL_DEPLOY_WIN_RESOURCES_DIR)}/inno_setup/setup.iss"))
                 licenseFile.set(layout.projectDirectory.file("LICENSE.txt"))
-                appVersion.set(MortarBundle.message(PropertyNames.APP_VERSION))
+                appVersion.set(tmpAppVersion)
                 jreDirName.set(tmpJreDirName)
                 innoSetupCompilerPath.set(MortarBundle.message(PropertyNames.LOCAL_DEPLOY_WIN_INNO_SETUP_COMPILER_PATH))
-                appIdsYamlFile.set(layout.projectDirectory.file(
-                    MortarBundle.message(PropertyNames.LOCAL_DEPLOY_WIN_APP_ID_YAML_PATH)))
+                appIdFile.set(tmpResolveAppId.flatMap { it.appIdFile })
                 workingDirectory.set(layout.buildDirectory.dir("winDeploy"))
                 outputDirectory.set(layout.buildDirectory.dir("winDeploy/out"))
             }
