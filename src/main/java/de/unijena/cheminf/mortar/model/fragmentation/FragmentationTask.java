@@ -185,9 +185,9 @@ public class FragmentationTask implements Callable<FragmentationTaskResult> {
                         tmpFragmentFailedSmilesGenerationCounter++;
                         continue;
                     }
-                    if (!tmpNewFragmentsOfMolMap.containsKey(tmpSmiles)) {
-                        tmpNewFragmentsOfMolMap.put(tmpSmiles, new FragmentDataModel(tmpSmiles, tmpFragment.getTitle(), tmpFragment.getProperties()));
-                    }
+                    //the data model is only created for the first occurrence of a SMILES code in this molecule
+                    tmpNewFragmentsOfMolMap.computeIfAbsent(tmpSmiles,
+                            aSmiles -> new FragmentDataModel(aSmiles, tmpFragment.getTitle(), tmpFragment.getProperties()));
                     tmpFragmentFrequenciesOfMoleculeMap.merge(tmpSmiles, 1, Integer::sum);
                 }
                 // if SMILES generation failed for all fragments, the molecule effectively produced no fragments
