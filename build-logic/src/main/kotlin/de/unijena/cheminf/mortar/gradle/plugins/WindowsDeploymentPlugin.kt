@@ -4,22 +4,30 @@
  */
 package de.unijena.cheminf.mortar.gradle.plugins
 
+import de.unijena.cheminf.mortar.gradle.bundle.MortarBundle
+import de.unijena.cheminf.mortar.gradle.bundle.gen.PropertyNames
+import de.unijena.cheminf.mortar.gradle.deploy.DownloadWinJre
 import de.unijena.cheminf.mortar.gradle.deploy.LocalWinDeploy
 
 import org.gradle.api.Plugin
 import org.gradle.api.Project
+import org.gradle.api.tasks.Sync
 
 /**
  * A custom Gradle plugin designed for handling Windows-specific deployment tasks within a project.
  *
- * This plugin registers a task named `localWinDeploy`, which is used for managing the deployment
- * of an application specifically for the Windows platform.
+ * It registers three tasks that are wired through their declared inputs and outputs, so that Gradle runs only what is
+ * necessary and skips everything that is up to date:
+ * - `downloadWinJre` ([DownloadWinJre]) downloads the JRE packaged into the installer to `winDeploy/jre`. It only runs
+ *   again if the configured JRE URL changes or the downloaded JRE was modified or deleted.
+ * - `stageWinInstallerInput` (a [Sync] task) fills `winDeploy/in` with the files packaged into the installer: the
+ *   `bin`, `lib`, and `tutorial` directories of the `installDist` output, without the Unix start scripts and the
+ *   JavaFX jars of the non-Windows platforms, the icon, and the JRE. As a Sync task, it removes everything else from
+ *   `winDeploy/in`, so no stale files of earlier runs (e.g. jars of outdated dependency versions) end up in the
+ *   installer. It runs every time, because Gradle would not notice files added to `winDeploy/in` by something else.
+ * - `localWinDeploy` ([LocalWinDeploy]) compiles the installer from the staged files to `winDeploy/out`.
  *
- * The `localWinDeploy` task:
- * - Ensures that the application distribution is installed, by depending on the `installDist` task.
- * - Disables build caching for its outputs to ensure a fresh deployment.
- *
- * Preconditions for Task Execution:
+ * Preconditions for running `localWinDeploy`:
  * - The operating system must be Windows.
  * - A valid installation of `Inno Setup 6` must be installed in its default location.
  * - An application icon file in the expected format must be available.
@@ -27,22 +35,63 @@ import org.gradle.api.Project
  * This plugin is part of a series of deployment plugins in the MORTAR framework, designed for various platforms including macOS and Windows.
  *
  * @author Martin Urban
+ * @author Jonas Schaub
  */
 class WindowsDeploymentPlugin : Plugin<Project> {
     /**
-     * Applies the custom plugin logic to the specified Gradle project.
-     *
-     * Registers the `localWinDeploy` task of type `LocalWinDeploy`, which is responsible
-     * for handling Windows-specific deployment tasks. This task is configured to ensure
-     * that the `installDist` task is executed beforehand.
+     * Applies the custom plugin logic to the specified Gradle project by registering the `downloadWinJre`,
+     * `stageWinInstallerInput`, and `localWinDeploy` tasks.
      *
      * @param project the Gradle project to which the plugin is applied
      */
     override fun apply(project: Project) {
         with(project) {
+            val tmpGroup = MortarBundle.message(PropertyNames.LOCAL_DEPLOY_GRADLE_GROUP)
+            val tmpJreDirName = MortarBundle.message(PropertyNames.LOCAL_DEPLOY_WIN_JRE_DIR_NAME)
+            val tmpDownloadJre = tasks.register("downloadWinJre", DownloadWinJre::class.java) {
+                group = tmpGroup
+                description = MortarBundle.message(PropertyNames.LOCAL_DEPLOY_WIN_JRE_DOWNLOAD_DESC)
+                jreUrl.set(MortarBundle.message(PropertyNames.LOCAL_DEPLOY_WIN_JRE_URL))
+                extractedDirName.set(MortarBundle.message(PropertyNames.LOCAL_DEPLOY_WIN_JRE_EXTRACTED_DIR_NAME))
+                jreDirectory.set(layout.buildDirectory.dir("winDeploy/jre/$tmpJreDirName"))
+            }
+            val tmpStageInput = tasks.register("stageWinInstallerInput", Sync::class.java) {
+                group = tmpGroup
+                description = MortarBundle.message(PropertyNames.LOCAL_DEPLOY_WIN_STAGE_DESC)
+                //Gradle does not notice files that something else adds to a task's output directory, so a Sync task
+                //that is up to date would leave them in place and they would end up in the installer; syncing every
+                //time takes only a few seconds, and localWinDeploy still only runs if the staged content changed
+                doNotTrackState("Files added to the staging directory by something else must be removed every time")
+                into(layout.buildDirectory.dir("winDeploy/in"))
+                from(tasks.named("installDist")) {
+                    include("bin/**", "lib/**", "tutorial/**")
+                    //the Unix start scripts are not needed in a Windows installer
+                    exclude("bin/MORTAR", "bin/MORTAR_20GB")
+                    //the distribution carries the JavaFX natives of every supported platform so it stays portable; a
+                    //Windows installer only ever loads the Windows ones, so the other classifiers are dead weight
+                    exclude { tmpElement ->
+                        tmpElement.name.startsWith("javafx-") && !tmpElement.name.endsWith("-win.jar")
+                    }
+                }
+                from(layout.projectDirectory.file(MortarBundle.message(PropertyNames.ICON_PATH_WINDOWS))) {
+                    into("icon")
+                }
+                from(tmpDownloadJre) {
+                    into(tmpJreDirName)
+                }
+            }
             tasks.register("localWinDeploy", LocalWinDeploy::class.java) {
-                // Ensure the application distribution is installed
-                dependsOn(tasks.named("installDist"))
+                stagingDirectory.fileProvider(tmpStageInput.map { it.destinationDir })
+                innoScript.set(layout.projectDirectory.file(
+                    "${MortarBundle.message(PropertyNames.LOCAL_DEPLOY_WIN_RESOURCES_DIR)}/inno_setup/setup.iss"))
+                licenseFile.set(layout.projectDirectory.file("LICENSE.txt"))
+                appVersion.set(MortarBundle.message(PropertyNames.APP_VERSION))
+                jreDirName.set(tmpJreDirName)
+                innoSetupCompilerPath.set(MortarBundle.message(PropertyNames.LOCAL_DEPLOY_WIN_INNO_SETUP_COMPILER_PATH))
+                appIdsYamlFile.set(layout.projectDirectory.file(
+                    MortarBundle.message(PropertyNames.LOCAL_DEPLOY_WIN_APP_ID_YAML_PATH)))
+                workingDirectory.set(layout.buildDirectory.dir("winDeploy"))
+                outputDirectory.set(layout.buildDirectory.dir("winDeploy/out"))
             }
         }
     }

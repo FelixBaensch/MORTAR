@@ -29,8 +29,19 @@ import de.unijena.cheminf.mortar.gradle.bundle.gen.PropertyNames
 import de.unijena.cheminf.mortar.gradle.util.DeployUtil
 
 import org.gradle.api.DefaultTask
+import org.gradle.api.file.DirectoryProperty
+import org.gradle.api.file.RegularFileProperty
+import org.gradle.api.provider.Property
+import org.gradle.api.tasks.Input
+import org.gradle.api.tasks.InputDirectory
+import org.gradle.api.tasks.InputFile
+import org.gradle.api.tasks.Internal
+import org.gradle.api.tasks.OutputDirectory
+import org.gradle.api.tasks.PathSensitive
+import org.gradle.api.tasks.PathSensitivity
 import org.gradle.api.tasks.TaskAction
 import org.gradle.process.ExecOperations
+import org.gradle.work.DisableCachingByDefault
 
 import java.io.File
 import java.util.UUID
@@ -39,25 +50,93 @@ import javax.inject.Inject
 /**
  * Gradle task for local Windows deployment using Inno Setup 6.
  *
- * This task automates the process of preparing a Windows installer for the application.
- * It performs the following steps:
- * 1. Checks for Inno Setup 6 installation.
- * 2. Checks that the distribution, start scripts, icon, license file, and Inno Setup script exist.
- * 3. Creates the required directory structure under the build directory.
- * 4. Copies application binaries, libraries, tutorials, and the icon file.
- * 5. Copies the Inno Setup script and license file.
- * 6. Downloads and extracts the JRE if not already present.
- * 7. Compiles the Inno Setup script to generate the installer.
+ * This task only compiles the installer. The files packaged into it are prepared by other tasks that the
+ * [de.unijena.cheminf.mortar.gradle.plugins.WindowsDeploymentPlugin] registers and wires to this task's inputs:
+ * - `downloadWinJre` downloads the JRE ([DownloadWinJre]).
+ * - `stageWinInstallerInput` (a Sync task) copies the distribution of `installDist` without the Unix start scripts
+ *   and the non-Windows JavaFX jars, the icon, and the JRE to [stagingDirectory] and removes everything else there.
+ *
+ * Since all inputs and outputs are declared, Gradle skips the task if nothing changed since the last run and it does
+ * not access the project at execution time, as required by the configuration cache.
+ *
+ * Steps of this task:
+ * 1. Checks that it runs on Windows and that Inno Setup 6 is installed.
+ * 2. Checks that the staging directory contains everything the installer needs.
+ * 3. Copies the Inno Setup script and the license file to [workingDirectory], because the paths in the script are
+ *    relative to its location.
+ * 4. Empties [outputDirectory] and compiles the Inno Setup script into it.
  *
  * Note: This task requires Inno Setup 6 to be installed at the default location
  * (`C:\Program Files (x86)\Inno Setup 6\iscc.exe`).
  *
  * @author Martin Urban
+ * @author Jonas Schaub
  */
-open class LocalWinDeploy @Inject constructor(
+@DisableCachingByDefault(because = "The installer is large and only built for releases")
+abstract class LocalWinDeploy @Inject constructor(
     private val execOperations: ExecOperations
 ): DefaultTask() {
+    //<editor-fold desc="properties">
+    /**
+     * Directory with the files packaged into the installer (`winDeploy/in`), filled by `stageWinInstallerInput`.
+     */
+    @get:InputDirectory
+    @get:PathSensitive(PathSensitivity.RELATIVE)
+    abstract val stagingDirectory: DirectoryProperty
 
+    /**
+     * The Inno Setup script.
+     */
+    @get:InputFile
+    @get:PathSensitive(PathSensitivity.NAME_ONLY)
+    abstract val innoScript: RegularFileProperty
+
+    /**
+     * The license file that the installer shows (`LicenseFile=LICENSE.txt` in the Inno Setup script).
+     */
+    @get:InputFile
+    @get:PathSensitive(PathSensitivity.NAME_ONLY)
+    abstract val licenseFile: RegularFileProperty
+
+    /**
+     * The application version, used in the installer's file name and to look up the installer's AppId.
+     */
+    @get:Input
+    abstract val appVersion: Property<String>
+
+    /**
+     * Name of the JRE directory in the staging directory; passed to the Inno Setup script.
+     */
+    @get:Input
+    abstract val jreDirName: Property<String>
+
+    /**
+     * Path of the Inno Setup compiler `iscc.exe`.
+     */
+    @get:Input
+    abstract val innoSetupCompilerPath: Property<String>
+
+    /**
+     * The YAML file that maps application versions to installer AppIds. It is read and, for a new version, extended
+     * by this task, so it is neither an input nor an output.
+     */
+    @get:Internal
+    abstract val appIdsYamlFile: RegularFileProperty
+
+    /**
+     * Directory that the Inno Setup script and the license file are copied to before compiling (`winDeploy`); it
+     * contains the staging and the output directory.
+     */
+    @get:Internal
+    abstract val workingDirectory: DirectoryProperty
+
+    /**
+     * Directory that the installer is written to (`winDeploy/out`, as set in the Inno Setup script).
+     */
+    @get:OutputDirectory
+    abstract val outputDirectory: DirectoryProperty
+    //</editor-fold>
+    //
     //<editor-fold desc="public methods">
     init {
         description = MortarBundle.message(PropertyNames.LOCAL_DEPLOY_WIN_DESC)
@@ -65,27 +144,14 @@ open class LocalWinDeploy @Inject constructor(
     }
 
     /**
-     * Deploys the application locally for Windows.
-     *
-     * This task performs the following steps:
-     * 1. Checks if Inno Setup 6 is installed.
-     * 2. Checks that all input files exist, before any staged files are deleted.
-     * 3. Creates the required directory structure.
-     * 4. Copies necessary files for deployment.
-     * 5. Copies the Inno Setup script and license file.
-     * 6. Downloads and extracts the JRE if not present.
-     * 7. Compiles the Inno Setup script to build the installer.
-     *
+     * Compiles the Windows installer from the staged files.
      */
     @TaskAction
     fun deploy() {
         require(DeployUtil.isWindows()) { MortarBundle.message(PropertyNames.MSG_LOCAL_DEPLOY_RUN_ON_WINDOWS) }
         ensureInnoSetupIsAvailable()
-        ensureInputFilesAreAvailable()
-        createDirectories()
-        copyFiles()
+        ensureStagedFilesAreComplete()
         copyInnoScript()
-        downloadJRE()
         compileInnoScript()
         logger.lifecycle("Local Windows deployment completed")
     }
@@ -95,207 +161,74 @@ open class LocalWinDeploy @Inject constructor(
     /**
      * Checks if Inno Setup 6 is installed by verifying the existence of `iscc.exe`.
      *
-     * Note: This method assumes that Inno Setup 6 is installed in the default location.
-     *
      * @throws RuntimeException if Inno Setup 6 is not found
      */
     private fun ensureInnoSetupIsAvailable() {
-        val tmpInnoPath = File(MortarBundle.message(PropertyNames.LOCAL_DEPLOY_WIN_INNO_SETUP_COMPILER_PATH))
-        if (!tmpInnoPath.exists()) {
+        if (!File(innoSetupCompilerPath.get()).exists()) {
             throw RuntimeException(MortarBundle.message(PropertyNames.MSG_INNO_SETUP_NOT_FOUND))
         }
     }
 
     /**
-     * Checks that the files copied by [copyFiles] and [copyInnoScript] exist: the `bin`, `lib`, and `tutorial`
-     * directories of the installed distribution, which must not be empty, the Windows start scripts `MORTAR.bat` and
-     * `MORTAR_20GB.bat` that the installer's shortcuts point to, the Windows icon file, the license file, and the
-     * Inno Setup script.
+     * Checks that the staging directory contains everything the installer needs: the non-empty `bin`, `lib`,
+     * `tutorial`, and JRE directories, the Windows start scripts `MORTAR.bat` and `MORTAR_20GB.bat` that the
+     * installer's shortcuts point to, and the icon file.
      *
-     * This runs before [createDirectories] empties the staging directories, so that a run with missing inputs fails
-     * without deleting the files staged by an earlier run. Without this check, a missing or empty distribution
-     * directory, or a missing icon or license file, would make the Inno Setup compiler fail late with an unclear
-     * error, since the script requires all of them, and a missing start script would silently produce an installer
-     * with a broken shortcut.
+     * Without this check, a missing or empty directory or a missing icon would make the Inno Setup compiler fail late
+     * with an unclear error, since the script requires all of them, and a missing start script would silently produce
+     * an installer with a broken shortcut. A Sync task silently copies nothing from a missing source, so an incomplete
+     * `installDist` output or a missing icon file would otherwise go unnoticed.
      *
      * @throws IllegalStateException if one of the directories is missing or empty, or one of the files is missing
-     * @throws RuntimeException if no Inno Setup script is found, see [findInnoScript]
      */
-    private fun ensureInputFilesAreAvailable() {
-        findInnoScript()
-        val tmpInstallDir = getInstallDir()
-        listOf("bin", "lib", "tutorial").forEach { tmpDirName ->
-            val tmpDir = File(tmpInstallDir, tmpDirName)
-            //installDist has already run as a dependency of this task, so a missing directory means that it did not
-            //produce the expected layout, not that it has to be run first
-            check(tmpDir.isDirectory) { "The installDist task did not produce the expected distribution directory: ${tmpDir.absolutePath}" }
-            check(!tmpDir.listFiles().isNullOrEmpty()) { "Distribution directory is empty: ${tmpDir.absolutePath}" }
+    private fun ensureStagedFilesAreComplete() {
+        val tmpStagingDir = stagingDirectory.get().asFile
+        listOf("bin", "lib", "tutorial", jreDirName.get()).forEach { tmpDirName ->
+            val tmpDir = File(tmpStagingDir, tmpDirName)
+            check(!tmpDir.listFiles().isNullOrEmpty()) { "Staged directory is missing or empty: ${tmpDir.absolutePath}" }
         }
-        listOf("MORTAR.bat", "MORTAR_20GB.bat").forEach { tmpScriptName ->
-            val tmpScript = File(tmpInstallDir, "bin/$tmpScriptName")
-            check(tmpScript.isFile) { "Windows start script not found: ${tmpScript.absolutePath}" }
+        listOf("bin/MORTAR.bat", "bin/MORTAR_20GB.bat", "icon/Mortar_Logo_Icon1.ico").forEach { tmpFileName ->
+            val tmpFile = File(tmpStagingDir, tmpFileName)
+            check(tmpFile.isFile) { "Staged file not found: ${tmpFile.absolutePath}" }
         }
-        val tmpIconFile = getWindowsIconFile()
-        check(tmpIconFile.isFile) { "Windows icon file not found: ${tmpIconFile.absolutePath}" }
-        val tmpLicenseFile = getLicenseFile()
-        check(tmpLicenseFile.isFile) { "License file not found: ${tmpLicenseFile.absolutePath}" }
     }
 
     /**
-     * Returns the directory that `installDist` installs the distribution to.
-     *
-     * It is resolved against the build directory, not the working directory of the Gradle daemon.
-     *
-     * @return the `install/MORTAR` directory under the build directory
-     */
-    private fun getInstallDir(): File = File(project.layout.buildDirectory.asFile.get(), "install/MORTAR")
-
-    /**
-     * Returns the Windows icon file.
-     *
-     * It is resolved against the project root, not the working directory of the Gradle daemon.
-     *
-     * @return the icon file `Images/Mortar_Logo_Icon1.ico` in the project root
-     */
-    private fun getWindowsIconFile(): File = File(project.rootDir, MortarBundle.message(PropertyNames.ICON_PATH_WINDOWS))
-
-    /**
-     * Returns the license file that the Inno Setup script shows in the installer (`LicenseFile=LICENSE.txt`).
-     *
-     * @return the file `LICENSE.txt` in the project root
-     */
-    private fun getLicenseFile(): File = File(project.rootDir, "LICENSE.txt")
-
-    /**
-     * Creates the required directory structure for Windows deployment.
-     *
-     * The following directories are created under the build directory:
-     * - winDeploy
-     * - winDeploy/in
-     * - winDeploy/in/bin
-     * - winDeploy/in/lib
-     * - winDeploy/in/tutorial
-     * - winDeploy/in/icon
-     * - winDeploy/out
-     *
-     * The staging directories `in/bin`, `in/lib`, and `in/tutorial` are emptied first, so that no stale files from an
-     * earlier deployment run without `clean` (e.g. the filtered-out non-Windows JavaFX jars or jars of outdated
-     * dependency versions) end up in the installer.
-     *
-     * Note: The JRE directory is created when the JRE is downloaded. It is kept here and checked in [downloadJRE].
-     */
-    private fun createDirectories() {
-        val tmpBuildDir = project.layout.buildDirectory.asFile.get()
-        listOf("winDeploy/in/bin", "winDeploy/in/lib", "winDeploy/in/tutorial").forEach { tmpStagingDirName ->
-            val tmpStagingDir = File(tmpBuildDir, tmpStagingDirName)
-            if (!tmpStagingDir.deleteRecursively()) {
-                throw RuntimeException("Could not empty the staging directory ${tmpStagingDir.absolutePath}")
-            }
-        }
-        // The directory for the JRE is created when the JRE is downloaded
-        listOf(
-            "winDeploy",
-            "winDeploy/in",
-            "winDeploy/in/bin",
-            "winDeploy/in/lib",
-            "winDeploy/in/tutorial",
-            "winDeploy/in/icon",
-            "winDeploy/out"
-        ).forEach { File(tmpBuildDir, it).mkdirs() }
-    }
-
-    /**
-     * Copies the necessary files for Windows deployment.
-     *
-     * The target subdirectories `in/bin`, `in/lib`, and `in/tutorial` have already been emptied by [createDirectories].
-     *
-     * Copies the following from `build/install/MORTAR` to the corresponding `winDeploy/in` subdirectories:
-     * - `bin` directory to `in/bin`, minus the Unix start scripts `MORTAR` and `MORTAR_20GB`
-     * - `lib` directory to `in/lib`, minus the JavaFX artifacts of the non-Windows platforms
-     * - `tutorial` directory to `in/tutorial`
-     *
-     * Also copies the icon file `Images/Mortar_Logo_Icon1.ico` from the project root to `in/icon/Mortar_Logo_Icon1.ico`.
-     *
-     * The existence of all these inputs has already been checked by [ensureInputFilesAreAvailable].
-     */
-    private fun copyFiles() {
-        logger.lifecycle("Copying files...")
-
-        val tmpBuildDir = project.layout.buildDirectory.asFile.get()
-        val tmpInstallDir = getInstallDir()
-        val tmpWinDeployDir = File(tmpBuildDir, "winDeploy")
-
-        //the Unix start scripts are not needed in a Windows installer; they are left out while copying instead of being
-        //deleted, so that the output of installDist stays intact for other tasks and later runs
-        val tmpUnixStartScriptNames = setOf("MORTAR", "MORTAR_20GB")
-        DeployUtil.copyDir(File(tmpInstallDir, "bin"), File(tmpWinDeployDir, "in/bin")) { tmpFile ->
-            tmpFile.name !in tmpUnixStartScriptNames
-        }
-        //the distribution carries the JavaFX natives of every supported platform so it stays portable; a Windows
-        //installer only ever loads the Windows ones, so the other four classifiers are dead weight in the .exe
-        DeployUtil.copyDir(File(tmpInstallDir, "lib"), File(tmpWinDeployDir, "in/lib")) { tmpFile ->
-            !tmpFile.name.startsWith("javafx-") || tmpFile.name.endsWith("-win.jar")
-        }
-        DeployUtil.copyDir(File(tmpInstallDir, "tutorial"), File(tmpWinDeployDir, "in/tutorial"))
-
-        getWindowsIconFile().copyTo(File(tmpWinDeployDir, "in/icon/Mortar_Logo_Icon1.ico"), true)
-    }
-
-    /**
-     * Copies the Inno Setup script and license file to the `winDeploy` directory.
-     *
-     * - Finds the `.iss` script file using [findInnoScript] and copies it to `winDeploy`.
-     * - Copies `LICENSE.txt` from the project root to `winDeploy`. Its existence has already been checked by
-     *   [ensureInputFilesAreAvailable], since the script requires it.
-     *
-     * This step is important because the paths in the Inno Setup script are relative to the
-     * script's location.
+     * Copies the Inno Setup script and the license file to the working directory, because the paths in the Inno Setup
+     * script are relative to the script's location.
      */
     private fun copyInnoScript() {
         logger.lifecycle("Copying Inno Setup script...")
-        val tmpScriptFile = findInnoScript()
-        val tmpBuildDir = project.layout.buildDirectory.asFile.get()
-        val tmpWinDeployDir = File(tmpBuildDir, "winDeploy")
-        val tmpTargetScript = File(tmpWinDeployDir, tmpScriptFile.name)
-
-        tmpScriptFile.copyTo(tmpTargetScript, true)
-
-        getLicenseFile().copyTo(File(tmpWinDeployDir, "LICENSE.txt"), true)
+        val tmpWorkingDir = workingDirectory.get().asFile
+        innoScript.get().asFile.copyTo(File(tmpWorkingDir, innoScript.get().asFile.name), true)
+        licenseFile.get().asFile.copyTo(File(tmpWorkingDir, "LICENSE.txt"), true)
     }
 
     /**
-     * Compiles the Inno Setup script using the Inno Setup 6 compiler `iscc.exe`.
-     *
-     * This method searches for a `.iss` script file in the `winDeploy` directory,
-     * then invokes the Inno Setup compiler (`iscc.exe`) to build the installer.
-     *
-     * Note: A pre-installed Inno Setup 6 is required for this task to succeed. In addition, the
-     * Inno Setup 6 installation path must be the default one located at
-     * `C:\Program Files (x86)\Inno Setup 6\iscc.exe`.
-     *
-     * @throws RuntimeException if no `.iss` script is found in the `winDeploy` directory.
+     * Empties the output directory, so that no installers of earlier runs (e.g. of other versions) remain, and
+     * compiles the Inno Setup script into it using the Inno Setup 6 compiler `iscc.exe`.
      */
     private fun compileInnoScript() {
         logger.lifecycle("Compiling Inno Setup script...")
-        val tmpBuildDir = project.layout.buildDirectory.asFile.get()
-        val tmpWinDeployDir = File(tmpBuildDir, "winDeploy")
-        val tmpScriptFile = tmpWinDeployDir.listFiles()?.firstOrNull { it.extension == "iss" }
-            ?: throw RuntimeException("No .iss script found in winDeploy directory")
-
-        val appVersion = MortarBundle.message(PropertyNames.APP_VERSION)
+        val tmpOutputDir = outputDirectory.get().asFile
+        tmpOutputDir.listFiles()?.forEach { tmpFile ->
+            if (!tmpFile.deleteRecursively()) {
+                throw RuntimeException("Could not delete ${tmpFile.absolutePath} from the output directory")
+            }
+        }
+        val tmpScriptFile = File(workingDirectory.get().asFile, innoScript.get().asFile.name)
+        val tmpAppVersion = appVersion.get()
         // Resolve AppId from YAML (create file and mapping if missing)
-        val appGuid = getOrCreateAppIdForVersion(appVersion)
-        // The JRE directory name is passed in, so that the script packages exactly the directory that downloadJRE()
+        val tmpAppGuid = getOrCreateAppIdForVersion(tmpAppVersion)
+        // The JRE directory name is passed in, so that the script packages exactly the directory that downloadWinJre
         // prepared and the start scripts point to, instead of a hard-coded name that can go out of sync
-        val tmpJreDirName = MortarBundle.message(PropertyNames.LOCAL_DEPLOY_WIN_JRE_DIR_NAME)
-        // Call Inno Setup, passing the defines via command line
         execOperations.exec {
-            workingDir = tmpWinDeployDir
+            workingDir = workingDirectory.get().asFile
             commandLine(
-                MortarBundle.message(PropertyNames.LOCAL_DEPLOY_WIN_INNO_SETUP_COMPILER_PATH),
-                "/DthisAppVersion=$appVersion",
-                "/DthisAppId=$appGuid",
-                "/DthisJreDirName=$tmpJreDirName",
+                innoSetupCompilerPath.get(),
+                "/DthisAppVersion=$tmpAppVersion",
+                "/DthisAppId=$tmpAppGuid",
+                "/DthisJreDirName=${jreDirName.get()}",
                 tmpScriptFile.absolutePath
             )
         }
@@ -306,14 +239,14 @@ open class LocalWinDeploy @Inject constructor(
     /**
      * Ensures the existence of the `app-ids.yml` file used for holding application version IDs.
      *
-     * If the file does not exist at the specified path within the project directory, it:
+     * If the file does not exist, it:
      * 1. Creates the necessary directory structure.
      * 2. Initializes the file with a default comment indicating that it is auto-generated.
      *
-     * @return the `app-ids.yml` file within the project's `build-logic/resources/innoSetup` directory
+     * @return the `app-ids.yml` file
      */
     private fun getAppIdsYamlFile(): File {
-        val tmpFile = File(project.rootDir, MortarBundle.message(PropertyNames.LOCAL_DEPLOY_WIN_APP_ID_YAML_PATH))
+        val tmpFile = appIdsYamlFile.get().asFile
         if (!tmpFile.exists()) {
             tmpFile.parentFile?.mkdirs()
             tmpFile.writeText("# App IDs by version (auto-generated)" + System.lineSeparator())
@@ -375,77 +308,6 @@ open class LocalWinDeploy @Inject constructor(
             logger.lifecycle("Updated app-ids.yml with new AppId for version $aVersion")
         }
         return tmpGuid
-    }
-
-    /**
-     * Finds the first Inno Setup script file (`.iss`) in the `build-logic/src/main/resources/inno_setup` directory.
-     *
-     * @return the `.iss` script file found in the resources directory.
-     * @throws RuntimeException if no `.iss` script is found in the directory.
-     */
-    private fun findInnoScript(): File {
-        val tmpResourcesDir = File(project.rootDir, "${MortarBundle.message(PropertyNames.LOCAL_DEPLOY_WIN_RESOURCES_DIR)}/inno_setup")
-        val tmpScriptFile = tmpResourcesDir.listFiles()?.firstOrNull { it.extension == "iss" }
-            ?: throw RuntimeException("No .iss script found in build-logic/src/main/resources/inno_setup")
-        return tmpScriptFile
-    }
-
-    /**
-     * Downloads and extracts the JRE required for Windows deployment.
-    *
-    * - Checks if the JRE directory already exists, is not empty, and was downloaded from the currently configured
-    *   JRE URL (recorded in the marker file `winDeploy/jre-source-url.txt`). If so, skips the download.
-    * - Otherwise, deletes an existing (outdated or incomplete) JRE directory
-    * - Downloads the JRE ZIP from Adoptium Temurin
-    * - Extracts the ZIP to `winDeploy/in`
-    * - Renames the extracted directory
-    * - Deletes the ZIP file after extraction
-    * - Records the JRE URL in the marker file
-    *
-    * @throws RuntimeException if the download or extraction fails.
-    */
-    private fun downloadJRE() {
-        val tmpBuildDir = project.layout.buildDirectory.asFile.get()
-        val tmpInnoSetupInputDir = File(tmpBuildDir, "winDeploy/in/")
-        val tmpJreDeploymentDir = File(tmpInnoSetupInputDir, MortarBundle.message(PropertyNames.LOCAL_DEPLOY_WIN_JRE_DIR_NAME))
-        val tmpJreUrl = MortarBundle.message(PropertyNames.LOCAL_DEPLOY_WIN_JRE_URL)
-        //the marker lives outside of winDeploy/in, so that it does not end up in the installer
-        val tmpJreSourceMarkerFile = File(tmpBuildDir, "winDeploy/jre-source-url.txt")
-
-        if (tmpJreDeploymentDir.exists() && tmpJreDeploymentDir.listFiles()?.isNotEmpty() == true) {
-            if (tmpJreSourceMarkerFile.isFile && tmpJreSourceMarkerFile.readText().trim() == tmpJreUrl) {
-                logger.lifecycle("JRE already exists, skipping download")
-                return
-            }
-            //JRE downloaded from a different (outdated) URL, by a version of this task without the marker file, or
-            //incompletely, so it must not be packaged into the installer
-            logger.lifecycle("Existing JRE does not match the configured JRE URL, replacing it")
-            if (!tmpJreDeploymentDir.deleteRecursively()) {
-                throw RuntimeException("Could not delete the outdated JRE directory ${tmpJreDeploymentDir.absolutePath}")
-            }
-        }
-        tmpJreSourceMarkerFile.delete()
-
-        logger.lifecycle("Downloading JRE...")
-        val tmpTempDir = File(tmpBuildDir, "tmp")
-        val tmpJreZip = File(tmpTempDir, "jre.zip")
-        val tmpInnoInputsJreExtractDir = File(tmpInnoSetupInputDir, MortarBundle.message(PropertyNames.LOCAL_DEPLOY_WIN_JRE_EXTRACTED_DIR_NAME))
-        val tmpInnoInputsJreDir = File(tmpInnoSetupInputDir, MortarBundle.message(PropertyNames.LOCAL_DEPLOY_WIN_JRE_DIR_NAME))
-
-        try {
-            //remove leftovers of an earlier, interrupted extraction
-            tmpInnoInputsJreExtractDir.deleteRecursively()
-            DeployUtil.downloadFile(tmpJreUrl, tmpJreZip)
-            DeployUtil.extractZip(tmpJreZip, tmpInnoSetupInputDir)
-            if (!tmpInnoInputsJreExtractDir.renameTo(tmpInnoInputsJreDir)) {
-                throw RuntimeException("Could not rename ${tmpInnoInputsJreExtractDir.absolutePath} to ${tmpInnoInputsJreDir.absolutePath}")
-            }
-            tmpJreZip.delete()
-            tmpJreSourceMarkerFile.writeText(tmpJreUrl)
-            logger.lifecycle("JRE download completed")
-        } catch (e: Exception) {
-            throw RuntimeException("Failed to download or extract JRE: ${e.message}", e)
-        }
     }
     //</editor-fold>
     //</editor-fold>
