@@ -64,6 +64,11 @@ public class CDKExhaustiveFragmenterTest {
     private static final String CNP0381655_SMILES = "CCCCC[C@H]1O[C@@H]1/C=C/C=O";
     //
     /**
+     * SMILES code of meso-bis(3-chlorobutyl) ether, whose two 3-chlorobutyl arms have opposite configurations.
+     */
+    private static final String MESO_BIS_CHLOROBUTYL_ETHER_SMILES = "C[C@@H](Cl)CCOCC[C@@H](Cl)C";
+    //
+    /**
      * Constructor that sets the default locale to British English, which is important for the correct functioning of the
      * fragmenter because the settings tooltips are imported from the message.properties file.
      */
@@ -424,6 +429,44 @@ public class CDKExhaustiveFragmenterTest {
         //the wrapped CDK instance must be reset as well
         Assertions.assertEquals(Set.of("c1ccccc1", "c1ccc(cc1)C", "c1ccc(cc1)CC"), this.getFragmentSmilesSet(
                 tmpFragmenter.fragmentMolecule(tmpSmiPar.parseSmiles(CDKExhaustiveFragmenterTest.BIBENZYL_SMILES))));
+    }
+    //
+    /**
+     * Regression test for the deduplication of stereo variants. The test molecule consists of two
+     * 3-chlorobutoxy arms of opposite configuration that are connected by their oxygen atom, i.e. a meso compound.
+     * Splitting one of the two C-O bonds yields 3-chlorobutan-1-ol with either configuration. If stereo information is
+     * preserved, both enantiomers must be returned as separate fragments; before the CDK fragmenter used a stereo-aware
+     * SMILES generator for its deduplication, one of them was dropped. If stereo information is not preserved,
+     * 3-chlorobutan-1-ol must be returned exactly once.
+     *
+     * @throws Exception if anything goes wrong
+     */
+    @Test
+    public void stereoVariantsDeduplicationTest() throws Exception {
+        SmilesParser tmpSmiPar = new SmilesParser(SilentChemObjectBuilder.getInstance());
+        SmilesGenerator tmpNonStereoSmiGen = new SmilesGenerator(SmiFlavor.Unique);
+        SmilesGenerator tmpStereoSmiGen = new SmilesGenerator(SmiFlavor.Absolute);
+        String tmpChlorobutanolSmiles = tmpNonStereoSmiGen.create(tmpSmiPar.parseSmiles("OCCC(Cl)C"));
+        CDKExhaustiveFragmenter tmpFragmenter = new CDKExhaustiveFragmenter();
+        tmpFragmenter.setPreserveStereoSetting(true);
+        Set<String> tmpChlorobutanolStereoSmilesSet = new HashSet<>(4);
+        for (IAtomContainer tmpFragment : tmpFragmenter.fragmentMolecule(tmpSmiPar.parseSmiles(
+                CDKExhaustiveFragmenterTest.MESO_BIS_CHLOROBUTYL_ETHER_SMILES))) {
+            if (tmpNonStereoSmiGen.create(tmpFragment).equals(tmpChlorobutanolSmiles)) {
+                tmpChlorobutanolStereoSmilesSet.add(tmpStereoSmiGen.create(tmpFragment));
+            }
+        }
+        Assertions.assertEquals(Set.of("C[C@@H](CCO)Cl", "C[C@H](CCO)Cl"), tmpChlorobutanolStereoSmilesSet);
+        tmpFragmenter.setPreserveStereoSetting(false);
+        int tmpChlorobutanolCount = 0;
+        for (IAtomContainer tmpFragment : tmpFragmenter.fragmentMolecule(tmpSmiPar.parseSmiles(
+                CDKExhaustiveFragmenterTest.MESO_BIS_CHLOROBUTYL_ETHER_SMILES))) {
+            if (tmpNonStereoSmiGen.create(tmpFragment).equals(tmpChlorobutanolSmiles)) {
+                tmpChlorobutanolCount++;
+                Assertions.assertFalse(tmpFragment.stereoElements().iterator().hasNext());
+            }
+        }
+        Assertions.assertEquals(1, tmpChlorobutanolCount);
     }
     //
     /**
