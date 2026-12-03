@@ -122,8 +122,8 @@ object DeployUtil {
                 var entry = zipStream.nextEntry
                 while (entry != null) {
                     val entryFile = File(aTargetDir, entry.name)
-                    if (!entryFile.canonicalFile.toPath().startsWith(tmpTargetPath)) {
-                        throw IllegalStateException("ZIP entry ${entry.name} points outside of the target directory")
+                    check(entryFile.canonicalFile.toPath().startsWith(tmpTargetPath)) {
+                        "ZIP entry ${entry.name} points outside of the target directory"
                     }
 
                     if (entry.isDirectory) {

@@ -23,8 +23,8 @@ import java.io.File
  * It registers five tasks that are wired through their declared inputs and outputs, so that Gradle runs only what is
  * necessary and skips everything that is up to date:
  * - `checkWinDeployPreconditions` ([CheckWinDeployPreconditions]) checks that the build runs on Windows and that Inno
- *   Setup 6 is installed. `localWinDeploy` depends on it and the other tasks must run after it, so building the
- *   installer fails on the wrong OS or without Inno Setup before anything is downloaded or staged.
+ *   Setup 6 is installed. All other tasks depend on it, so building the installer fails on the wrong OS or without
+ *   Inno Setup before anything is downloaded, staged, or added to `app-ids.yml`, also with `--continue`.
  * - `downloadWinJre` ([DownloadWinJre]) downloads the JRE packaged into the installer to `winDeploy/jre` and checks its
  *   SHA-256 checksum. It only runs again if the configured JRE changes or the downloaded JRE was modified or deleted.
  * - `stageWinInstallerInput` (a [Sync] task) fills `winDeploy/in` with the files packaged into the installer: the
@@ -71,9 +71,9 @@ class WindowsDeploymentPlugin : Plugin<Project> {
             val tmpDownloadJre = tasks.register("downloadWinJre", DownloadWinJre::class.java) {
                 group = tmpGroup
                 description = MortarBundle.message(PropertyNames.LOCAL_DEPLOY_WIN_JRE_DOWNLOAD_DESC)
-                //when building the installer, fail on the wrong OS or without Inno Setup before downloading anything;
-                //run on its own, the download does not need these preconditions
-                mustRunAfter(tmpCheckPreconditions)
+                //a dependency, not only an ordering, so that the JRE is not downloaded on the wrong OS or without Inno
+                //Setup, also with --continue, where Gradle still runs tasks that do not depend on the failed check
+                dependsOn(tmpCheckPreconditions)
                 jreUrl.set(MortarBundle.message(PropertyNames.LOCAL_DEPLOY_WIN_JRE_URL))
                 jreSha256.set(MortarBundle.message(PropertyNames.LOCAL_DEPLOY_WIN_JRE_SHA256))
                 extractedDirName.set(MortarBundle.message(PropertyNames.LOCAL_DEPLOY_WIN_JRE_EXTRACTED_DIR_NAME))
@@ -82,7 +82,7 @@ class WindowsDeploymentPlugin : Plugin<Project> {
             val tmpStageInput = tasks.register("stageWinInstallerInput", Sync::class.java) {
                 group = tmpGroup
                 description = MortarBundle.message(PropertyNames.LOCAL_DEPLOY_WIN_STAGE_DESC)
-                mustRunAfter(tmpCheckPreconditions)
+                dependsOn(tmpCheckPreconditions)
                 //Gradle does not notice files that something else adds to a task's output directory, so a Sync task
                 //that is up to date would leave them in place and they would end up in the installer; syncing every
                 //time takes only a few seconds, and localWinDeploy still only runs if the staged content changed
@@ -110,7 +110,7 @@ class WindowsDeploymentPlugin : Plugin<Project> {
                 group = tmpGroup
                 description = MortarBundle.message(PropertyNames.LOCAL_DEPLOY_WIN_APP_ID_DESC)
                 //do not add an AppId for a new version to app-ids.yml if the installer cannot be built anyway
-                mustRunAfter(tmpCheckPreconditions)
+                dependsOn(tmpCheckPreconditions)
                 appVersion.set(tmpAppVersion)
                 appIdsYamlFile.set(layout.projectDirectory.file(
                     MortarBundle.message(PropertyNames.LOCAL_DEPLOY_WIN_APP_ID_YAML_PATH)))

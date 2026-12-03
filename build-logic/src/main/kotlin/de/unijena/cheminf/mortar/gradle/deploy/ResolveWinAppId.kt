@@ -109,24 +109,24 @@ abstract class ResolveWinAppId : DefaultTask() {
      * The resulting key-value pairs are stored in a map.
      *
      * @param aFile the file from which application IDs are loaded. If the file does not exist, an empty map is returned.
-     * @return a mutable map containing the application IDs as key-value pairs
+     * @return a read-only map containing the application IDs as key-value pairs
      */
-    private fun loadAppIds(aFile: File): MutableMap<String, String> {
-        val tmpIds = mutableMapOf<String, String>()
+    private fun loadAppIds(aFile: File): Map<String, String> {
         if (!aFile.exists()) {
-            return tmpIds
+            return emptyMap()
         }
-        aFile.forEachLine { tmpLine ->
-            val trimmed = tmpLine.trim()
-            if (trimmed.isEmpty() || trimmed.startsWith("#")) return@forEachLine
-            val tmpIdx = trimmed.indexOf(':')
-            if (tmpIdx > 0) {
-                val tmpKey = trimmed.substring(0, tmpIdx).trim()
-                val tmpValue = trimmed.substring(tmpIdx + 1).trim().trim('"')
-                if (tmpKey.isNotEmpty() && tmpValue.isNotEmpty()) tmpIds.set(tmpKey, tmpValue)
+        return buildMap {
+            aFile.forEachLine { tmpLine ->
+                val trimmed = tmpLine.trim()
+                if (trimmed.isEmpty() || trimmed.startsWith("#")) return@forEachLine
+                val tmpIdx = trimmed.indexOf(':')
+                if (tmpIdx > 0) {
+                    val tmpKey = trimmed.substring(0, tmpIdx).trim()
+                    val tmpValue = trimmed.substring(tmpIdx + 1).trim().trim('"')
+                    if (tmpKey.isNotEmpty() && tmpValue.isNotEmpty()) put(tmpKey, tmpValue)
+                }
             }
         }
-        return tmpIds
     }
 
     /**
