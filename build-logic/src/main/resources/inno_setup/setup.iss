@@ -1,8 +1,5 @@
 #define thisAppName "MORTAR"
-; thisJreDirName is passed in by the localWinDeploy Gradle task; this default only applies to manual compiles
-#ifndef thisJreDirName
-  #define thisJreDirName "jdk-21.0.1_12_jre"
-#endif
+; thisAppVersion, thisAppId, and thisJreDirName are passed in by the localWinDeploy Gradle task
 
 [Setup]
 WizardStyle=modern

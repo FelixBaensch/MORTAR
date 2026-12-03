@@ -89,13 +89,18 @@ class WindowsDeploymentPlugin : Plugin<Project> {
                     //the Unix start scripts are not needed in a Windows installer
                     exclude("bin/MORTAR", "bin/MORTAR_20GB")
                     //the distribution carries the JavaFX natives of every supported platform so it stays portable; a
-                    //Windows installer only ever loads the Windows ones, so the other classifiers are dead weight
+                    //Windows installer only ever loads the Windows ones, so the other classifiers are dead weight; only
+                    //lib is filtered, so that e.g. a tutorial file whose name starts with "javafx-" is kept
                     exclude { tmpElement ->
-                        tmpElement.name.startsWith("javafx-") && !tmpElement.name.endsWith("-win.jar")
+                        tmpElement.relativePath.segments.first() == "lib"
+                                && tmpElement.name.startsWith("javafx-")
+                                && !tmpElement.name.endsWith("-win.jar")
                     }
                 }
                 from(layout.projectDirectory.file(MortarBundle.message(PropertyNames.ICON_PATH_WINDOWS))) {
                     into("icon")
+                    //the Inno Setup script and localWinDeploy expect this name, whatever the source file is called
+                    rename { "Mortar_Logo_Icon1.ico" }
                 }
                 from(tmpDownloadJre) {
                     into(tmpJreDirName)

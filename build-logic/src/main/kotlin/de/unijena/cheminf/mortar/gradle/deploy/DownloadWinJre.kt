@@ -35,6 +35,7 @@ import org.gradle.api.tasks.TaskAction
 import org.gradle.work.DisableCachingByDefault
 
 import java.io.File
+import java.nio.file.Files
 
 /**
  * Gradle task that downloads the Windows JRE packaged into the installer and extracts it to [jreDirectory].
@@ -83,7 +84,8 @@ abstract class DownloadWinJre : DefaultTask() {
      *
      * @throws IllegalStateException if the checksum of the ZIP file does not match [jreSha256], or the ZIP file does not
      *     contain the expected directory or it is empty
-     * @throws RuntimeException if the download, the extraction, or replacing the JRE directory fails
+     * @throws RuntimeException if the download, the extraction, or deleting the previous JRE directory fails
+     * @throws java.io.IOException if moving the extracted JRE to [jreDirectory] fails
      */
     @TaskAction
     fun download() {
@@ -110,9 +112,9 @@ abstract class DownloadWinJre : DefaultTask() {
         if (!tmpJreDir.deleteRecursively()) {
             throw RuntimeException("Could not delete the previous JRE directory ${tmpJreDir.absolutePath}")
         }
-        if (!tmpExtractedJreDir.renameTo(tmpJreDir)) {
-            throw RuntimeException("Could not move ${tmpExtractedJreDir.absolutePath} to ${tmpJreDir.absolutePath}")
-        }
+        //unlike File.renameTo, Files.move throws an exception that names the cause, e.g. a file still locked by a
+        //virus scanner
+        Files.move(tmpExtractedJreDir.toPath(), tmpJreDir.toPath())
         tmpWorkDir.deleteRecursively()
         logger.lifecycle("JRE download completed")
     }
