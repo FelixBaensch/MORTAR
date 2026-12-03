@@ -32,14 +32,23 @@ import de.unijena.cheminf.mortar.model.util.ChemUtil;
 
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
+import org.openscience.cdk.interfaces.IAtom;
+import org.openscience.cdk.interfaces.IAtomContainer;
+import org.openscience.cdk.interfaces.IElement;
+import org.openscience.cdk.silent.SilentChemObjectBuilder;
 
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.logging.Handler;
+import java.util.logging.Level;
+import java.util.logging.LogRecord;
+import java.util.logging.Logger;
 
 /**
- * Test class for the result counters of {@link FragmentationTask}.
+ * Test class for the result counters of {@link FragmentationTask} and their check in {@link FragmentationService}.
  *
  * @author Jonas Schaub
  */
@@ -103,5 +112,80 @@ class FragmentationTaskMoleculeCountersTest {
                     tmpMolecule.getUniqueSmiles());
         }
         Assertions.assertFalse(tmpMolecules.getFirst().getFragmentsOfSpecificFragmentation(tmpFragmentationName).isEmpty());
+    }
+    //
+    /**
+     * Fragments a molecule with a fragmenter that returns only fragments for which no SMILES code can be generated
+     * (a carbon atom with an unset implicit hydrogen count) and checks that the molecule is counted as having produced
+     * no fragments, not as having produced fragments, and that it received empty results.
+     *
+     * @throws Exception if anything goes wrong
+     */
+    @Test
+    void allFragmentsFailSmilesGenerationCountsAsProducedNoFragmentsTest() throws Exception {
+        IAtomContainer tmpBrokenFragment = SilentChemObjectBuilder.getInstance().newAtomContainer();
+        IAtom tmpAtom = SilentChemObjectBuilder.getInstance().newAtom();
+        tmpAtom.setAtomicNumber(IElement.C);
+        tmpAtom.setSymbol("C");
+        tmpAtom.setImplicitHydrogenCount(null);
+        tmpBrokenFragment.addAtom(tmpAtom);
+        Assertions.assertNull(ChemUtil.createUniqueSmiles(tmpBrokenFragment, false));
+        ErtlFunctionalGroupsFinderFragmenter tmpFragmenter = new ErtlFunctionalGroupsFinderFragmenter() {
+            @Override
+            public List<IAtomContainer> fragmentMolecule(IAtomContainer aMolecule) {
+                return List.of(tmpBrokenFragment, tmpBrokenFragment);
+            }
+        };
+        tmpFragmenter.setApplyInputRestrictionsSetting(false);
+        MoleculeDataModel tmpMolecule = new MoleculeDataModel(ChemUtil.parseSmilesToAtomContainer("OCCO", false, false), false);
+        String tmpFragmentationName = "SmilesFailureTest";
+        FragmentationTask tmpTask = new FragmentationTask(List.of(tmpMolecule), tmpFragmenter,
+                new ConcurrentHashMap<String, FragmentDataModel>(), tmpFragmentationName, false);
+        FragmentationTaskResult tmpResult = tmpTask.call();
+        Assertions.assertNotNull(tmpResult);
+        Assertions.assertEquals(1, tmpResult.moleculeProducedNoFragmentsCount());
+        Assertions.assertEquals(0, tmpResult.moleculeProducedFragmentsCount());
+        Assertions.assertEquals(2, tmpResult.fragmentFailedSmilesGenerationCount());
+        Assertions.assertEquals(0, tmpResult.unexpectedExceptionsCount());
+        Assertions.assertTrue(tmpMolecule.hasMoleculeUndergoneSpecificFragmentation(tmpFragmentationName));
+        Assertions.assertTrue(tmpMolecule.getFragmentsOfSpecificFragmentation(tmpFragmentationName).isEmpty());
+        Assertions.assertTrue(tmpMolecule.getFragmentFrequencyOfSpecificFragmentation(tmpFragmentationName).isEmpty());
+    }
+    //
+    /**
+     * Checks that the molecule counter check of {@link FragmentationService} logs fewer counted molecules than
+     * submitted ones as a warning, more counted molecules as severe, and nothing if the numbers match.
+     */
+    @Test
+    void checkMoleculeCountersLogsDiscrepanciesTest() {
+        Logger tmpLogger = Logger.getLogger(FragmentationService.class.getName());
+        List<LogRecord> tmpRecords = new ArrayList<>(3);
+        Handler tmpHandler = new Handler() {
+            @Override
+            public void publish(LogRecord aRecord) {
+                tmpRecords.add(aRecord);
+            }
+            @Override
+            public void flush() {
+                //nothing to flush
+            }
+            @Override
+            public void close() {
+                //nothing to close
+            }
+        };
+        tmpLogger.addHandler(tmpHandler);
+        try {
+            Assertions.assertEquals(0, FragmentationService.checkMoleculeCounters(4, 4));
+            Assertions.assertTrue(tmpRecords.isEmpty());
+            Assertions.assertEquals(1, FragmentationService.checkMoleculeCounters(4, 3));
+            Assertions.assertEquals(1, tmpRecords.size());
+            Assertions.assertEquals(Level.WARNING, tmpRecords.getLast().getLevel());
+            Assertions.assertEquals(-2, FragmentationService.checkMoleculeCounters(4, 6));
+            Assertions.assertEquals(2, tmpRecords.size());
+            Assertions.assertEquals(Level.SEVERE, tmpRecords.getLast().getLevel());
+        } finally {
+            tmpLogger.removeHandler(tmpHandler);
+        }
     }
 }
