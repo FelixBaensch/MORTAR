@@ -31,6 +31,9 @@
  */
 package de.unijena.cheminf.mortar.gradle.util
 
+import de.unijena.cheminf.mortar.gradle.bundle.MortarBundle
+import de.unijena.cheminf.mortar.gradle.bundle.gen.PropertyNames
+
 import java.io.File
 
 /**
@@ -72,7 +75,7 @@ fun modifyMortarStartScripts(aWindowsFile: File, anUnixFile: File, aMortarOptimi
             .replace(":findJavaFromJavaHome", ":setJavaFromAppHome")
             .replace(
                 "set JAVA_HOME=%JAVA_HOME:\"=%",
-                "set JAVA_HOME=%APP_HOME%\\jdk-21.0.1_12_jre\\"
+                "set JAVA_HOME=%APP_HOME%\\${MortarBundle.message(PropertyNames.LOCAL_DEPLOY_WIN_JRE_DIR_NAME)}\\"
             )
             .replace(Regex("set CLASSPATH=.*"), "set CLASSPATH=.;%APP_HOME%/lib/*")
             .replace(
