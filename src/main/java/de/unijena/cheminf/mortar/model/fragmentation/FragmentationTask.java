@@ -108,7 +108,8 @@ public class FragmentationTask implements Callable<FragmentationTaskResult> {
      * Applies the IMoleculeFragmenter.fragmentMolecule(IAtomContainer aMolecule) method on all given molecules,
      * stores the results on the molecules and in the shared fragments map, and counts the outcomes. Every molecule
      * receives a (possibly empty) fragment list and frequency map for this fragmentation and is counted in exactly
-     * one of the molecule counters of the returned result.
+     * one of the molecule counters of the returned result, unless the task is interrupted (the remaining molecules
+     * are then left untouched) or terminates abnormally, e.g. because of an Error like an OutOfMemoryError.
      *
      * @return counters of the fragmentation outcomes (see {@link FragmentationTaskResult}), or null if the thread was
      *         interrupted
@@ -138,16 +139,13 @@ public class FragmentationTask implements Callable<FragmentationTaskResult> {
                     tmpMoleculeFailedGetAtomContainerCounter++;
                     FragmentationTask.LOGGER.log(
                             Level.SEVERE, String.format("%s Molecule name: %s", anException.toString(), tmpMolecule.getName()), anException);
-                    // like in all other cases, the molecule gets empty results for this fragmentation so that it is
-                    // marked as having undergone it and later accesses to its results do not return null
-                    tmpMolecule.getAllFragments().put(this.fragmentationName, new ArrayList<>(0));
-                    tmpMolecule.getFragmentFrequencies().put(this.fragmentationName, new HashMap<>(0));
+                    // like in all other cases, the molecule gets empty results for this fragmentation
+                    this.storeEmptyResults(tmpMolecule);
                     continue;
                 }
                 //returns true if the molecule cannot be fragmented, so it gets empty lists and maps for this fragmentation
                 if (this.fragmenter.shouldBeFiltered(tmpAtomContainer)) {
-                    tmpMolecule.getAllFragments().put(this.fragmentationName, new ArrayList<>(0));
-                    tmpMolecule.getFragmentFrequencies().put(this.fragmentationName, new HashMap<>(0));
+                    this.storeEmptyResults(tmpMolecule);
                     tmpFilteredMoleculesCounter++;
                     continue;
                 }
@@ -161,13 +159,11 @@ public class FragmentationTask implements Callable<FragmentationTaskResult> {
                 catch (NullPointerException | IllegalArgumentException | CloneNotSupportedException anException) {
                     FragmentationTask.LOGGER.log(Level.SEVERE, anException.toString(), anException);
                     tmpExceptionsCounter++;
-                    tmpMolecule.getAllFragments().put(this.fragmentationName, new ArrayList<>(0));
-                    tmpMolecule.getFragmentFrequencies().put(this.fragmentationName, new HashMap<>(0));
+                    this.storeEmptyResults(tmpMolecule);
                     continue;
                 }
                 if (tmpFragmentsList.isEmpty()) {
-                    tmpMolecule.getAllFragments().put(this.fragmentationName, new ArrayList<>(0));
-                    tmpMolecule.getFragmentFrequencies().put(this.fragmentationName, new HashMap<>(0));
+                    this.storeEmptyResults(tmpMolecule);
                     tmpMoleculeProducedNoFragmentsCounter++;
                     continue;
                 }
@@ -192,8 +188,7 @@ public class FragmentationTask implements Callable<FragmentationTaskResult> {
                 }
                 // if SMILES generation failed for all fragments, the molecule effectively produced no fragments
                 if (tmpNewFragmentsOfMolMap.isEmpty()) {
-                    tmpMolecule.getAllFragments().put(this.fragmentationName, new ArrayList<>(0));
-                    tmpMolecule.getFragmentFrequencies().put(this.fragmentationName, new HashMap<>(0));
+                    this.storeEmptyResults(tmpMolecule);
                     tmpMoleculeProducedNoFragmentsCounter++;
                     continue;
                 }
@@ -242,5 +237,17 @@ public class FragmentationTask implements Callable<FragmentationTaskResult> {
                 tmpFragmentFailedSmilesGenerationCounter,
                 tmpUnexpectedExceptionsCounter
         );
+    }
+    //
+    /**
+     * Stores an empty fragment list and an empty fragment frequency map under this fragmentation's name on the given
+     * molecule, so that it is marked as having undergone this fragmentation and later accesses to its results for
+     * this fragmentation do not return null.
+     *
+     * @param aMolecule the molecule that gets empty results for this fragmentation
+     */
+    private void storeEmptyResults(MoleculeDataModel aMolecule) {
+        aMolecule.getAllFragments().put(this.fragmentationName, new ArrayList<>(0));
+        aMolecule.getFragmentFrequencies().put(this.fragmentationName, new HashMap<>(0));
     }
 }
