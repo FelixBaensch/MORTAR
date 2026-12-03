@@ -43,6 +43,7 @@ import org.gradle.process.ExecOperations
 import org.gradle.work.DisableCachingByDefault
 
 import java.io.File
+import java.util.UUID
 import javax.inject.Inject
 
 /**
@@ -53,20 +54,21 @@ import javax.inject.Inject
  * - `downloadWinJre` downloads the JRE ([DownloadWinJre]).
  * - `stageWinInstallerInput` (a Sync task) copies the distribution of `installDist` without the Unix start scripts
  *   and the non-Windows JavaFX jars, the icon, and the JRE to [stagingDirectory] and removes everything else there.
- * - `resolveWinAppId` writes the installer's AppId for the application version to [appIdFile] ([ResolveWinAppId]).
  *
  * This task depends on `checkWinDeployPreconditions` ([CheckWinDeployPreconditions]), which checks that the build runs
  * on Windows and that Inno Setup 6 is installed before the JRE is downloaded and the files are staged.
  *
  * Since all inputs and outputs are declared, Gradle skips the task if nothing changed since the last run and it does
  * not access the project at execution time, as required by the configuration cache. The Inno Setup installation is an
- * input as well, so an upgraded Inno Setup builds the installer again.
+ * input as well, so an upgraded Inno Setup builds the installer again. The installer's AppId is read from
+ * [appIdsYamlFile], which is not an input; see there why a changed AppId still builds the installer again.
  *
  * Steps of this task:
  * 1. Checks that the staging directory contains everything the installer needs.
  * 2. Copies the Inno Setup script and the license file to [workingDirectory], because the paths in the script are
  *    relative to its location.
- * 3. Empties [outputDirectory] and compiles the Inno Setup script into it.
+ * 3. Looks up the installer's AppId for [appVersion] in [appIdsYamlFile], adding a new one for a new version.
+ * 4. Empties [outputDirectory] and compiles the Inno Setup script into it.
  *
  * Note: This task requires Inno Setup 6 to be installed at the default location
  * (`C:\Program Files (x86)\Inno Setup 6\iscc.exe`).
@@ -101,7 +103,7 @@ abstract class LocalWinDeploy @Inject constructor(
     abstract val licenseFile: RegularFileProperty
 
     /**
-     * The application version, used in the installer's file name.
+     * The application version, used in the installer's file name and to look up the installer's AppId.
      */
     @get:Input
     abstract val appVersion: Property<String>
@@ -127,12 +129,13 @@ abstract class LocalWinDeploy @Inject constructor(
     abstract val innoSetupDirectory: DirectoryProperty
 
     /**
-     * File that contains the installer's AppId for [appVersion], written by `resolveWinAppId`. It is an input, so the
-     * installer is built again if the AppId of the version changes.
+     * The YAML file that maps application versions to installer AppIds. It is read and, for a new version, extended
+     * by this task, so it is neither an input nor an output. A changed AppId still builds the installer again: the
+     * file is a resource of the build logic, so changing it rebuilds the build-logic jar, and Gradle then reruns every
+     * task implemented in it.
      */
-    @get:InputFile
-    @get:PathSensitive(PathSensitivity.NONE)
-    abstract val appIdFile: RegularFileProperty
+    @get:Internal
+    abstract val appIdsYamlFile: RegularFileProperty
 
     /**
      * Directory that the Inno Setup script and the license file are copied to before compiling (`winDeploy`); it
@@ -203,11 +206,13 @@ abstract class LocalWinDeploy @Inject constructor(
     }
 
     /**
-     * Empties the output directory, so that no installers of earlier runs (e.g. of other versions) remain, and
-     * compiles the Inno Setup script into it using the Inno Setup 6 compiler `iscc.exe`.
+     * Looks up the installer's AppId, empties the output directory, so that no installers of earlier runs (e.g. of
+     * other versions) remain, and compiles the Inno Setup script into it using the Inno Setup 6 compiler `iscc.exe`.
      */
     private fun compileInnoScript() {
         logger.lifecycle("Compiling Inno Setup script...")
+        val tmpAppVersion = appVersion.get()
+        val tmpAppGuid = getOrCreateAppIdForVersion(tmpAppVersion)
         val tmpOutputDir = outputDirectory.get().asFile
         tmpOutputDir.listFiles()?.forEach { tmpFile ->
             if (!tmpFile.deleteRecursively()) {
@@ -215,9 +220,6 @@ abstract class LocalWinDeploy @Inject constructor(
             }
         }
         val tmpScriptFile = File(workingDirectory.get().asFile, innoScript.get().asFile.name)
-        val tmpAppVersion = appVersion.get()
-        val tmpAppGuid = appIdFile.get().asFile.readText().trim()
-        check(tmpAppGuid.isNotEmpty()) { "The AppId file ${appIdFile.get().asFile.absolutePath} is empty" }
         // The JRE directory name is passed in, so that the script packages exactly the directory that downloadWinJre
         // prepared and the start scripts point to, instead of a hard-coded name that can go out of sync
         execOperations.exec {
@@ -230,6 +232,80 @@ abstract class LocalWinDeploy @Inject constructor(
                 tmpScriptFile.absolutePath
             )
         }
+    }
+
+    /**
+     * Ensures the existence of the `app-ids.yml` file used for holding application version IDs.
+     *
+     * If the file does not exist, it:
+     * 1. Creates the necessary directory structure.
+     * 2. Initializes the file with a default comment indicating that it is auto-generated.
+     *
+     * @return the `app-ids.yml` file
+     */
+    private fun getAppIdsYamlFile(): File {
+        val tmpFile = appIdsYamlFile.get().asFile
+        if (!tmpFile.exists()) {
+            tmpFile.parentFile?.mkdirs()
+            tmpFile.writeText("# App IDs by version (auto-generated)" + System.lineSeparator())
+        }
+        return tmpFile
+    }
+
+    /**
+     * Loads application IDs from the specified file.
+     *
+     * This method reads each line of the `app-ids.yaml` file, ignoring empty lines and lines starting with '#'.
+     * Each valid line should contain a key (version number) and value (app id) separated by a colon (':').
+     * Leading and trailing whitespace around keys and values are trimmed, and values enclosed in quotes are also unquoted.
+     * The resulting key-value pairs are stored in a map.
+     *
+     * @param aFile the file from which application IDs are loaded. If the file does not exist, an empty map is returned.
+     * @return a read-only map containing the application IDs as key-value pairs
+     */
+    private fun loadAppIds(aFile: File): Map<String, String> {
+        if (!aFile.exists()) {
+            return emptyMap()
+        }
+        return buildMap {
+            aFile.forEachLine { tmpLine ->
+                val trimmed = tmpLine.trim()
+                if (trimmed.isEmpty() || trimmed.startsWith("#")) return@forEachLine
+                val tmpIdx = trimmed.indexOf(':')
+                if (tmpIdx > 0) {
+                    val tmpKey = trimmed.substring(0, tmpIdx).trim()
+                    val tmpValue = trimmed.substring(tmpIdx + 1).trim().trim('"')
+                    if (tmpKey.isNotEmpty() && tmpValue.isNotEmpty()) put(tmpKey, tmpValue)
+                }
+            }
+        }
+    }
+
+    /**
+     * Retrieves or creates a unique application ID for a given version.
+     *
+     * If an application ID corresponding to the specified version exists in the `app-ids.yml` file,
+     * it is retrieved. If no such ID is found, a new one is generated using `UUID.randomUUID()`,
+     * stored in the `app-ids.yml` file, and then returned.
+     *
+     * @param aVersion the application version for which an ID is required
+     * @return the application ID associated with the specified version
+     */
+    private fun getOrCreateAppIdForVersion(aVersion: String): String {
+        val tmpYamlFile = getAppIdsYamlFile()
+        val tmpIds = loadAppIds(tmpYamlFile)
+        var tmpGuid = tmpIds[aVersion]
+        if (tmpGuid.isNullOrBlank()) {
+            tmpGuid = UUID.randomUUID().toString()
+            val tmpText = tmpYamlFile.readText()
+            val tmpEndsWithNewline = tmpText.isNotEmpty() && (tmpText.last() == '\n' || tmpText.last() == '\r')
+            if (!tmpEndsWithNewline) {
+                tmpYamlFile.appendText(System.lineSeparator())
+            }
+            tmpYamlFile.appendText("$aVersion: $tmpGuid${System.lineSeparator()}")
+            logger.lifecycle("Updated app-ids.yml with new AppId for version $aVersion")
+        }
+        return tmpGuid
     }
     //</editor-fold>
 }

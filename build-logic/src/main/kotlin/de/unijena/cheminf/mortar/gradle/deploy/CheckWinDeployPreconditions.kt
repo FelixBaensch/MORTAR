@@ -38,9 +38,9 @@ import org.gradle.api.tasks.UntrackedTask
  * Gradle task that checks that the Windows installer can be built on this machine: the build must run on Windows and
  * the Inno Setup 6 compiler must be installed.
  *
- * `localWinDeploy` and the tasks that prepare the installer's files (the JRE download, the staging, and the AppId
- * lookup) depend on this task, so a build on the wrong operating system or without Inno Setup fails before anything is
- * downloaded, staged, or added to `app-ids.yml`, also with `--continue`.
+ * `localWinDeploy` and the tasks that prepare the installer's files (the JRE download and the staging) depend on this
+ * task, so a build on the wrong operating system or without Inno Setup fails before anything is downloaded, staged,
+ * or added to `app-ids.yml`, also with `--continue`.
  *
  * @author Jonas Schaub
  */

@@ -9,7 +9,6 @@ import de.unijena.cheminf.mortar.gradle.bundle.gen.PropertyNames
 import de.unijena.cheminf.mortar.gradle.deploy.CheckWinDeployPreconditions
 import de.unijena.cheminf.mortar.gradle.deploy.DownloadWinJre
 import de.unijena.cheminf.mortar.gradle.deploy.LocalWinDeploy
-import de.unijena.cheminf.mortar.gradle.deploy.ResolveWinAppId
 
 import org.gradle.api.Plugin
 import org.gradle.api.Project
@@ -20,7 +19,7 @@ import java.io.File
 /**
  * A custom Gradle plugin designed for handling Windows-specific deployment tasks within a project.
  *
- * It registers five tasks that are wired through their declared inputs and outputs, so that Gradle runs only what is
+ * It registers four tasks that are wired through their declared inputs and outputs, so that Gradle runs only what is
  * necessary and skips everything that is up to date:
  * - `checkWinDeployPreconditions` ([CheckWinDeployPreconditions]) checks that the build runs on Windows and that Inno
  *   Setup 6 is installed. All other tasks depend on it, so building the installer fails on the wrong OS or without
@@ -32,11 +31,9 @@ import java.io.File
  *   JavaFX jars of the non-Windows platforms, the icon, and the JRE. As a Sync task, it removes everything else from
  *   `winDeploy/in`, so no stale files of earlier runs (e.g. jars of outdated dependency versions) end up in the
  *   installer. It runs every time, because Gradle would not notice files added to `winDeploy/in` by something else.
- * - `resolveWinAppId` ([ResolveWinAppId]) looks up the installer's AppId for the application version in `app-ids.yml`
- *   (adding a new one for a new version) and writes it to `winDeploy/app-id.txt`. It runs every time, because it
- *   reads and extends `app-ids.yml`, so a changed AppId makes `localWinDeploy` build the installer again.
- * - `localWinDeploy` ([LocalWinDeploy]) compiles the installer from the staged files to `winDeploy/out`. It runs again
- *   if the Inno Setup installation changes, e.g. after an upgrade.
+ * - `localWinDeploy` ([LocalWinDeploy]) looks up the installer's AppId for the application version in `app-ids.yml`
+ *   (adding a new one for a new version) and compiles the installer from the staged files to `winDeploy/out`. It runs
+ *   again if the Inno Setup installation changes, e.g. after an upgrade.
  *
  * Preconditions for running `localWinDeploy`:
  * - The operating system must be Windows.
@@ -51,8 +48,7 @@ import java.io.File
 class WindowsDeploymentPlugin : Plugin<Project> {
     /**
      * Applies the custom plugin logic to the specified Gradle project by registering the
-     * `checkWinDeployPreconditions`, `downloadWinJre`, `stageWinInstallerInput`, `resolveWinAppId`, and
-     * `localWinDeploy` tasks.
+     * `checkWinDeployPreconditions`, `downloadWinJre`, `stageWinInstallerInput`, and `localWinDeploy` tasks.
      *
      * @param project the Gradle project to which the plugin is applied
      */
@@ -105,28 +101,18 @@ class WindowsDeploymentPlugin : Plugin<Project> {
                     into(tmpJreDirName)
                 }
             }
-            val tmpAppVersion = MortarBundle.message(PropertyNames.APP_VERSION)
-            val tmpResolveAppId = tasks.register("resolveWinAppId", ResolveWinAppId::class.java) {
-                group = tmpGroup
-                description = MortarBundle.message(PropertyNames.LOCAL_DEPLOY_WIN_APP_ID_DESC)
-                //do not add an AppId for a new version to app-ids.yml if the installer cannot be built anyway
-                dependsOn(tmpCheckPreconditions)
-                appVersion.set(tmpAppVersion)
-                appIdsYamlFile.set(layout.projectDirectory.file(
-                    MortarBundle.message(PropertyNames.LOCAL_DEPLOY_WIN_APP_ID_YAML_PATH)))
-                appIdFile.set(layout.buildDirectory.file("winDeploy/app-id.txt"))
-            }
             tasks.register("localWinDeploy", LocalWinDeploy::class.java) {
                 dependsOn(tmpCheckPreconditions)
                 stagingDirectory.fileProvider(tmpStageInput.map { it.destinationDir })
                 innoScript.set(layout.projectDirectory.file(
                     "${MortarBundle.message(PropertyNames.LOCAL_DEPLOY_WIN_RESOURCES_DIR)}/inno_setup/setup.iss"))
                 licenseFile.set(layout.projectDirectory.file("LICENSE.txt"))
-                appVersion.set(tmpAppVersion)
+                appVersion.set(MortarBundle.message(PropertyNames.APP_VERSION))
                 jreDirName.set(tmpJreDirName)
                 innoSetupCompiler.set(tmpInnoSetupCompiler)
                 innoSetupDirectory.set(tmpInnoSetupCompiler.parentFile)
-                appIdFile.set(tmpResolveAppId.flatMap { it.appIdFile })
+                appIdsYamlFile.set(layout.projectDirectory.file(
+                    MortarBundle.message(PropertyNames.LOCAL_DEPLOY_WIN_APP_ID_YAML_PATH)))
                 workingDirectory.set(layout.buildDirectory.dir("winDeploy"))
                 outputDirectory.set(layout.buildDirectory.dir("winDeploy/out"))
             }
