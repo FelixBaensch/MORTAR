@@ -204,7 +204,8 @@ jobs:
           # The DEB must also put MORTAR in the apps menu: jpackage only does that with --linux-shortcut, which adds a
           # desktop entry under /opt/mortar/lib that the postinst script registers. Its icon must be a PNG, since that
           # is the only format jpackage supports for it on Linux.
-          tmpDesktopFile=$(find "$RUNNER_TEMP/deb/opt/mortar" -name "*.desktop" | head -n 1)
+          # (files only, outside the bundled runtime: its legal notices contain a folder named java.desktop)
+          tmpDesktopFile=$(find "$RUNNER_TEMP/deb/opt/mortar" -type f -name "*.desktop" -not -path "*/lib/runtime/*" | head -n 1)
           if [ -z "$tmpDesktopFile" ]; then echo "::error::The DEB contains no desktop entry, so MORTAR does not appear in the apps menu"; exit 1; fi
           echo "----- $(basename "$tmpDesktopFile") -----"
           cat "$tmpDesktopFile"
