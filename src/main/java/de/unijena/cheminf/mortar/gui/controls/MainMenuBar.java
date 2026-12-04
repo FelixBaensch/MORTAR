@@ -129,10 +129,6 @@ public class MainMenuBar extends MenuBar {
      */
     private final MenuItem aboutViewMenuItem;
     /**
-     * Menu to choose fragmentation algorithm.
-     */
-    private final Menu fragmentationAlgorithmMenu;
-    /**
      * MenuItem to cancel molecule import, only visible if import is running.
      */
     private final MenuItem cancelImportMenuItem;
@@ -188,7 +184,6 @@ public class MainMenuBar extends MenuBar {
         //settingsMenu
         this.settingsMenu = new Menu(Message.get("MainView.menuBar.settingsMenu.text"));
         this.globalSettingsMenuItem = new MenuItem(Message.get("MainView.menuBar.settingsMenu.globalSettingsMenuItem.text"));
-        this.fragmentationAlgorithmMenu = new Menu(Message.get("MainView.menuBar.settingsMenu.fragmentationAlgorithmMenuItem.text"));
         this.fragmentationSettingsMenuItem = new MenuItem(Message.get("MainView.menuBar.settingsMenu.fragmentationSettingsMenuItem.text"));
         //pipelineMenu
         this.pipelineMenu = new Menu(Message.get("MainView.menuBar.pipelineMenu.text"));
@@ -236,8 +231,6 @@ public class MainMenuBar extends MenuBar {
         this.settingsMenu.getItems().add(this.globalSettingsMenuItem);
         //separator
         this.settingsMenu.getItems().add(new SeparatorMenuItem());
-        //fragmentationAlgorithmMenu
-        this.settingsMenu.getItems().add(this.fragmentationAlgorithmMenu);
         //fragmentationSettingsMenuItem
         this.settingsMenu.getItems().add(this.fragmentationSettingsMenuItem);
         //</editor-fold>
@@ -424,16 +417,6 @@ public class MainMenuBar extends MenuBar {
      */
     public MenuItem getGlobalSettingsMenuItem() {
         return this.globalSettingsMenuItem;
-    }
-    //</editor-fold>
-    //<editor-fold desc="getFragmentationAlgorithmMenu" defaultstate="collapsed">
-    /**
-     * Returns the menu item that is supposed to choose the fragmentation algorithm.
-     *
-     * @return the menu item that should choose the fragmentation algorithm
-     */
-    public Menu getFragmentationAlgorithmMenu() {
-        return this.fragmentationAlgorithmMenu;
     }
     //</editor-fold>
     //<editor-fold desc="getFragmentationSettingsMenuItem" defaultstate="collapsed">
