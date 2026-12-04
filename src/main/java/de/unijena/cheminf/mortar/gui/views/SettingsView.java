@@ -87,6 +87,14 @@ public class SettingsView extends AnchorPane {
      * The color of the odd rows for the settings view (light grey).
      */
     public static final String ODD_ROW_COLOR = "-fx-background-color: #f5f5f5;";
+    /**
+     * Extent of every tab head along the side of the tab pane (on screen: height), enough for a one-line tab title.
+     */
+    public static final double TAB_HEAD_LENGTH = 40.0;
+    /**
+     * Extent of every tab head perpendicular to the side of the tab pane (on screen: width), enough for the tab titles.
+     */
+    public static final double TAB_HEAD_THICKNESS = 150.0;
     //</editor-fold>
     //
     //<editor-fold desc="private class variables" defaultstate="collapsed">
@@ -116,6 +124,12 @@ public class SettingsView extends AnchorPane {
         this.tabPane =  new TabPane();
         this.selectionModel = this.tabPane.getSelectionModel();
         this.tabPane.setSide(Side.LEFT);
+        //all tab heads get the same size, just large enough for a one-line tab title (for tabs on the left side, the tab
+        // width is the extent along the side, i.e. the height on screen, and the tab height is the width on screen)
+        this.tabPane.setTabMinWidth(SettingsView.TAB_HEAD_LENGTH);
+        this.tabPane.setTabMaxWidth(SettingsView.TAB_HEAD_LENGTH);
+        this.tabPane.setTabMinHeight(SettingsView.TAB_HEAD_THICKNESS);
+        this.tabPane.setTabMaxHeight(SettingsView.TAB_HEAD_THICKNESS);
         this.borderPane.setCenter(this.tabPane);
         //buttons
         this.hBoxButtonsHBox = new HBox();
@@ -166,7 +180,6 @@ public class SettingsView extends AnchorPane {
         Label tmpTabTitle = new Label(aLabel);
         StackPane tmpStackPane = new StackPane(new Group(tmpTabTitle));
         tmpTab.setGraphic(tmpStackPane);
-        tmpTab.setStyle("-fx-pref-height: 150");
         ScrollPane tmpScrollPane = new ScrollPane();
         tmpScrollPane.setFitToWidth(true);
         tmpScrollPane.setHbarPolicy(ScrollPane.ScrollBarPolicy.NEVER);
