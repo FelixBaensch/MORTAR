@@ -64,7 +64,6 @@ import java.net.URISyntaxException;
 import java.nio.file.FileSystemNotFoundException;
 import java.nio.file.Path;
 import java.security.CodeSource;
-import java.util.Locale;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
@@ -103,10 +102,6 @@ public class AboutViewController {
      * Logger of this class.
      */
     private static final Logger LOGGER = Logger.getLogger(AboutViewController.class.getName());
-    /**
-     * Absolute paths at which gio is looked for on Linux, in this order. Absolute paths avoid a PATH lookup.
-     */
-    private static final String[] GIO_EXECUTABLE_PATHS = {"/usr/bin/gio", "/bin/gio"};
     //</editor-fold>
     //
     /**
@@ -179,57 +174,57 @@ public class AboutViewController {
     //
     /**
      * Opens the local MORTAR tutorial PDF in the system default PDF viewer. If the file cannot be found or opened, an
-     * alert with a link to the online version is shown. On Linux, the file is opened via "gio open" (as in
-     * {@link FileUtil#openFilePathInExplorer(String)}) because the AWT Desktop API is unreliable there; gio is called
-     * by its absolute path so that no PATH lookup is needed. If gio is not found, the Desktop API is used.
+     * alert with a link to the online version is shown. The {@link Desktop} API is called in a background thread
+     * because it can block the calling thread; on Linux, calling it on the JavaFX application thread hangs the
+     * application.
      */
     private void openTutorialInDefaultPdfViewer() {
-        //Note: Does not work when started from IDE, only in built version started from JAR
-        try {
-            File tmpTutorialFile = AboutViewController.findTutorialFile(AboutViewController.getCodeSourceDirectory(),
-                    this.configuration.getProperty("mortar.tutorial.relativeFilePath"));
-            if (tmpTutorialFile == null) {
-                throw new FileNotFoundException("Local tutorial PDF not found next to the application jar.");
-            }
-            File tmpGio = AboutViewController.findGioExecutable();
-            if (tmpGio != null) {
-                new ProcessBuilder(tmpGio.getAbsolutePath(), "open", tmpTutorialFile.getAbsolutePath()).start();
-            } else {
-                Desktop.getDesktop().open(tmpTutorialFile);
-            }
-        } catch (IOException | IllegalArgumentException | UnsupportedOperationException anException) {
-            AboutViewController.LOGGER.log(Level.SEVERE, anException.toString(), anException);
-            Hyperlink tmpLinkToTutorial = new Hyperlink(Message.get("AboutView.tutorialButton.alert.hyperlink.text"));
-            tmpLinkToTutorial.setTooltip(GuiUtil.createTooltip(this.configuration.getProperty("mortar.tutorial.url")));
-            tmpLinkToTutorial.setOnAction(event -> {
-                try {
-                    Desktop.getDesktop().browse(new URI(this.configuration.getProperty("mortar.tutorial.url")));
-                } catch (IOException | URISyntaxException e) {
-                    AboutViewController.LOGGER.log(Level.SEVERE, anException.toString(), anException);
-                    throw new SecurityException("Could not open URI");
+        File tmpTutorialFile = AboutViewController.findTutorialFile(AboutViewController.getCodeSourceDirectory(),
+                this.configuration.getProperty("mortar.tutorial.relativeFilePath"));
+        AboutViewController.runInBackground(() -> {
+            try {
+                if (tmpTutorialFile == null) {
+                    throw new FileNotFoundException("Local tutorial PDF not found next to the application jar.");
                 }
-            });
-            GuiUtil.guiMessageAlertWithHyperlink(Alert.AlertType.ERROR, Message.get("AboutView.tutorialButton.alert.title"),
-                    Message.get("AboutView.tutorialButton.alert.header"), tmpLinkToTutorial );
-        }
+                Desktop.getDesktop().open(tmpTutorialFile);
+            } catch (IOException | IllegalArgumentException | UnsupportedOperationException | SecurityException anException) {
+                AboutViewController.LOGGER.log(Level.SEVERE, anException.toString(), anException);
+                Platform.runLater(this::showOnlineTutorialAlert);
+            }
+        }, "MORTAR-OpenTutorial");
     }
     //
     /**
-     * Returns the gio executable at one of {@link #GIO_EXECUTABLE_PATHS} if running on Linux, otherwise null.
-     *
-     * @return gio executable or null
+     * Shows an alert telling the user that the local tutorial could not be opened, with a link to the online version
+     * that is opened in the system default browser.
      */
-    private static File findGioExecutable() {
-        if (!System.getProperty("os.name").toUpperCase(Locale.ENGLISH).contains("LINUX")) {
-            return null;
-        }
-        for (String tmpPath : AboutViewController.GIO_EXECUTABLE_PATHS) {
-            File tmpGio = new File(tmpPath);
-            if (tmpGio.canExecute()) {
-                return tmpGio;
+    private void showOnlineTutorialAlert() {
+        String tmpTutorialUrl = this.configuration.getProperty("mortar.tutorial.url");
+        Hyperlink tmpLinkToTutorial = new Hyperlink(Message.get("AboutView.tutorialButton.alert.hyperlink.text"));
+        tmpLinkToTutorial.setTooltip(GuiUtil.createTooltip(tmpTutorialUrl));
+        tmpLinkToTutorial.setOnAction(anActionEvent -> AboutViewController.runInBackground(() -> {
+            try {
+                Desktop.getDesktop().browse(new URI(tmpTutorialUrl));
+            } catch (IOException | URISyntaxException | UnsupportedOperationException | SecurityException anException) {
+                AboutViewController.LOGGER.log(Level.SEVERE, anException.toString(), anException);
             }
-        }
-        return null;
+        }, "MORTAR-OpenOnlineTutorial"));
+        GuiUtil.guiMessageAlertWithHyperlink(Alert.AlertType.ERROR, Message.get("AboutView.tutorialButton.alert.title"),
+                Message.get("AboutView.tutorialButton.alert.header"), tmpLinkToTutorial);
+    }
+    //
+    /**
+     * Runs the given task in a new daemon thread, so that calls to the {@link Desktop} API do not block the JavaFX
+     * application thread.
+     *
+     * @param aTask task to run
+     * @param aThreadName name of the thread
+     */
+    private static void runInBackground(Runnable aTask, String aThreadName) {
+        Thread tmpThread = new Thread(aTask, aThreadName);
+        tmpThread.setDaemon(true);
+        tmpThread.setUncaughtExceptionHandler(LogUtil.getUncaughtExceptionHandler());
+        tmpThread.start();
     }
     //
     /**
