@@ -196,6 +196,10 @@ public class OverviewViewController implements IViewToolController {
      */
     private static final String EXPORT_ERROR_TITLE_MESSAGE_KEY = "OverviewView.exportButton.error.title";
     /**
+     * File name proposal for structure exports if none can be derived from the title of the overview view.
+     */
+    private static final String DEFAULT_EXPORT_FILE_NAME = "Overview_Export";
+    /**
      * Decimal format for fragment frequencies in the display.
      */
     private static final String FRAGMENT_FREQUENCIES_DECIMAL_FORMAT = "#.##";
@@ -799,8 +803,8 @@ public class OverviewViewController implements IViewToolController {
      * Exports all structures displayed in the overview view (on all pages) as SD or CSV file. Beforehand, the
      * confirmation alert of structure exports is shown if needed, see {@link #confirmStructureExport(Exporter.ExportTypes)}.
      * Fragment frequencies are only exported to CSV files and only if they are displayed in the overview, i.e. for the
-     * fragments tab as data source. The export runs in a background thread; the export button is disabled in the
-     * meantime.
+     * fragments tab as data source. The export runs in a background thread; in the meantime, the export button is
+     * disabled and says that the export is running.
      *
      * @param anExportType {@link Exporter.ExportTypes#MOLECULE_SD_FILE} or {@link Exporter.ExportTypes#MOLECULE_CSV_FILE}
      */
@@ -816,16 +820,19 @@ public class OverviewViewController implements IViewToolController {
         }
         Exporter tmpExporter = new Exporter(this.settingsContainer);
         File tmpFile = tmpExporter.openFileChooserForStructureExportFile(this.overviewViewStage, anExportType,
-                OverviewViewController.createFileNameProposal(this.overviewViewTitle, "Overview_Export"));
+                OverviewViewController.createFileNameProposal(this.overviewViewTitle, OverviewViewController.DEFAULT_EXPORT_FILE_NAME));
         if (tmpFile == null) {
             // user canceled the dialog
             return;
         }
         Callable<List<String>> tmpExportCall = this.createStructureExportCall(tmpExporter, anExportType, tmpFile,
                 tmpGenerate2dAtomCoordinates.get());
-        // disable the button while the export is in progress to prevent duplicate exports
+        // disable the button while the export is in progress to prevent duplicate exports, its text shows the status
         MenuButton tmpExportButton = this.overviewView.getExportMenuButton();
         tmpExportButton.setDisable(true);
+        tmpExportButton.setText(Message.get("OverviewView.exportButton.running.text"));
+        OverviewViewController.LOGGER.log(Level.INFO, "Exporting {0} structures of the overview to file {1}",
+                new Object[]{this.moleculeDataModelList.size(), tmpFile.getName()});
         this.createStructureExportThread(tmpExportCall, tmpFile, tmpExportButton, this.overviewViewStage).start();
     }
     //
@@ -889,16 +896,18 @@ public class OverviewViewController implements IViewToolController {
     }
     //
     /**
-     * Builds and returns a configured, <em>unstarted</em> daemon {@link Thread} that runs the given export call in a
+     * Builds and returns a configured, <em>unstarted</em> {@link Thread} that runs the given export call in a
      * background {@link Task}. Analogous to {@link #createSnapshotWriteThread(File, WritableImage, Button, Stage)},
-     * the callbacks only use the given, captured UI references and re-enable the export button only if the captured
-     * stage is still showing, because the overview window might have been closed in the meantime.
+     * the callbacks only use the given, captured UI references and reset the export button only if the captured
+     * stage is still showing, because the overview window might have been closed in the meantime. Unlike the snapshot
+     * thread and like the export thread of the main view, it is no daemon thread, since a long export should not be
+     * stopped only because no other non-daemon thread is left.
      *
      * @param anExportCall call that performs the export
      * @param aDestinationFile file the structures are exported to, shown to the user after the export
      * @param anExportButton export button to re-enable after the export
      * @param aCapturedStage stage of the overview window at the time the export was triggered
-     * @return a configured, unstarted daemon thread
+     * @return a configured, unstarted thread
      */
     private Thread createStructureExportThread(Callable<List<String>> anExportCall,
                                                File aDestinationFile,
@@ -913,7 +922,7 @@ public class OverviewViewController implements IViewToolController {
         // setOnSucceeded / setOnFailed are dispatched back on the JavaFX application thread by the framework
         tmpExportTask.setOnSucceeded(workerStateEvent -> {
             if (aCapturedStage.isShowing()) {
-                anExportButton.setDisable(false);
+                OverviewViewController.resetExportButton(anExportButton);
             }
             OverviewViewController.showStructureExportResult(tmpExportTask.getValue(), aDestinationFile);
         });
@@ -921,7 +930,7 @@ public class OverviewViewController implements IViewToolController {
             Throwable tmpCause = tmpExportTask.getException();
             OverviewViewController.LOGGER.log(Level.SEVERE, tmpCause.toString(), tmpCause);
             if (aCapturedStage.isShowing()) {
-                anExportButton.setDisable(false);
+                OverviewViewController.resetExportButton(anExportButton);
             }
             Exception tmpException = (tmpCause instanceof Exception anException)
                     ? anException : new RuntimeException(tmpCause);
@@ -933,8 +942,18 @@ public class OverviewViewController implements IViewToolController {
             );
         });
         Thread tmpExportThread = new Thread(tmpExportTask, "OverviewView-StructureExport");
-        tmpExportThread.setDaemon(true);
+        tmpExportThread.setDaemon(false);
         return tmpExportThread;
+    }
+    //
+    /**
+     * Re-enables the given export button after an export and resets its text.
+     *
+     * @param anExportButton export button of the overview view
+     */
+    private static void resetExportButton(MenuButton anExportButton) {
+        anExportButton.setText(Message.get("OverviewView.exportButton.text"));
+        anExportButton.setDisable(false);
     }
     //
     /**

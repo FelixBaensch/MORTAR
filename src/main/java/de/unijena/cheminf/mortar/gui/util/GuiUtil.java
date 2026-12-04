@@ -341,30 +341,6 @@ public class GuiUtil {
     }
     //
     /**
-     * Creates and shows confirmation type alert and returns the button selected by user as ButtonType.
-     * Three buttons are possible - ButtonType.YES, ButtonType.NO, and ButtonType.CANCEL.
-     *
-     * @param aTitle Title of the confirmation alert
-     * @param aHeaderText Header of the confirmation alert
-     * @param aContentText Text that the confirmation alert contains
-     * @return ButtonType selected by user - ButtonType.YES, ButtonType.NO, or ButtonType.CANCEL.
-     */
-    public static ButtonType guiYesNoCancelConfirmationAlert(String aTitle, String aHeaderText, String aContentText) {
-        Alert tmpAlert = new Alert(Alert.AlertType.CONFIRMATION);
-        tmpAlert.setTitle(aTitle);
-        tmpAlert.setHeaderText(aHeaderText);
-        tmpAlert.setContentText(aContentText);
-        tmpAlert.getButtonTypes().setAll(ButtonType.YES, ButtonType.NO, ButtonType.CANCEL);
-        tmpAlert.getDialogPane().setMinHeight(Region.USE_PREF_SIZE);
-        tmpAlert.getDialogPane().setMinWidth(Region.USE_PREF_SIZE);
-        Stage tmpAlertStage = (Stage) tmpAlert.getDialogPane().getScene().getWindow();
-        String tmpIconURL = GuiUtil.class.getClassLoader().getResource(
-                GuiUtil.CONFIGURATION.getProperty("mortar.imagesFolder") + GuiUtil.CONFIGURATION.getProperty("mortar.logo.icon.name")).toExternalForm();
-        tmpAlertStage.getIcons().add(new Image(tmpIconURL));
-        return tmpAlert.showAndWait().orElse(ButtonType.CANCEL);
-    }
-    //
-    /**
      * Creates and shows an alert dialog to report an exception that occurred. The stack trace of the exception is also
      * given.
      *

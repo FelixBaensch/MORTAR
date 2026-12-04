@@ -767,10 +767,13 @@ public class MainViewController {
             this.isExportRunningProperty.setValue(false);
             this.updateStatusBar(this.exporterThread, Message.get("Status.finished"));
             List<String> tmpFailedExportFragments = this.exportTask.getValue();
+            //all exports except the molecule exports concern fragments
+            String tmpExportNotPossibleKeyPrefix = tmpIsMoleculeExport ? "Exporter.MoleculeExport.ExportNotPossible."
+                    : "Exporter.FragmentsTab.ExportNotPossible.";
             if (tmpFailedExportFragments == null) {
                 GuiUtil.guiMessageAlert(Alert.AlertType.WARNING,
-                        Message.get("Exporter.FragmentsTab.ExportNotPossible.title"),
-                        Message.get("Exporter.FragmentsTab.ExportNotPossible.header"),
+                        Message.get(tmpExportNotPossibleKeyPrefix + "title"),
+                        Message.get(tmpExportNotPossibleKeyPrefix + "header"),
                         null);
                 return;
             }
@@ -781,9 +784,9 @@ public class MainViewController {
                 }
                 GuiUtil.guiExpandableAlert(
                         Alert.AlertType.WARNING.toString(),
-                        Message.get("Exporter.FragmentsTab.ExportNotPossible.title"),
-                        Message.get("Exporter.FragmentsTab.ExportNotPossible.header"),
-                        tmpFailedExportFragments.size() + " " + Message.get("Exporter.FragmentsTab.ExportNotPossible.label"),
+                        Message.get(tmpExportNotPossibleKeyPrefix + "title"),
+                        Message.get(tmpExportNotPossibleKeyPrefix + "header"),
+                        tmpFailedExportFragments.size() + " " + Message.get(tmpExportNotPossibleKeyPrefix + "label"),
                         tmpStringBuilder.toString()
                 );
             } else {
@@ -880,13 +883,13 @@ public class MainViewController {
     //
     /**
      * Returns the name of the last imported file without its file extension to be used as proposal for export file
-     * names. If no file has been imported, "MORTAR" is returned.
+     * names. If no file has been imported, {@link MiscUtil#ID_PREFIX_DEFAULT} ("MORTAR") is returned.
      *
      * @return name of the imported file without extension
      */
     private String getImportedFileNameWithoutExtension() {
         if (this.importedFileName == null || this.importedFileName.isBlank()) {
-            return "MORTAR";
+            return MiscUtil.ID_PREFIX_DEFAULT;
         }
         return FileUtil.getFileNameWithoutExtension(new File(this.importedFileName));
     }

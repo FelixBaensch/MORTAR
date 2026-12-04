@@ -46,6 +46,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 
 /**
  * Tests the structure (molecules and fragments) export functionalities of the {@link Exporter} class, especially
@@ -325,6 +326,52 @@ public class ExporterStructureExportTest {
             }
         }
         Assertions.assertEquals(2, tmpNumberOfStructures);
+    }
+    //
+    /**
+     * Tests which data fields are written to an SD file for an imported molecule with an original data field (the
+     * original field and the MORTAR ID, but not the internal name field) and that a fragment that got the name of its
+     * parent molecule from the fragmenter is written with its ID as title, also as name in a CSV file.
+     *
+     * @param aTempDir temporary directory provided by JUnit
+     * @throws Exception if anything goes wrong
+     */
+    @Test
+    public void testExportedDataFieldsAndFragmentNames(@TempDir Path aTempDir) throws Exception {
+        Map<Object, Object> tmpProperties = new HashMap<>();
+        tmpProperties.put(Importer.MOLECULE_NAME_PROPERTY_KEY, "Glucoside X");
+        tmpProperties.put("ChEBI_ID", "CHEBI:12345");
+        MoleculeDataModel tmpMolecule = new MoleculeDataModel("OCC1OC(OC2=CC=CC=C2)C(O)C(O)C1O", "Glucoside X", tmpProperties);
+        tmpMolecule.setId("Test_1");
+        //like a Sugar Removal Utility fragment, which gets the name and properties of its parent molecule
+        FragmentDataModel tmpFragment = new FragmentDataModel("OC1=CC=CC=C1", "Glucoside X", new HashMap<>(tmpProperties));
+        tmpFragment.setId("Sugar_Removal_Utility_1");
+        Exporter tmpExporter = new Exporter(new SettingsContainer());
+        File tmpFile = aTempDir.resolve("structures.sdf").toFile();
+        List<String> tmpFailed = tmpExporter.exportStructuresAsSDFile(tmpFile, List.of(tmpMolecule, tmpFragment), false);
+        Assertions.assertNotNull(tmpFailed);
+        Assertions.assertTrue(tmpFailed.isEmpty());
+        List<IAtomContainer> tmpReadStructures = new ArrayList<>(2);
+        try (IteratingSDFReader tmpReader = new IteratingSDFReader(new FileReader(tmpFile), SilentChemObjectBuilder.getInstance())) {
+            while (tmpReader.hasNext()) {
+                tmpReadStructures.add(tmpReader.next());
+            }
+        }
+        Assertions.assertEquals(2, tmpReadStructures.size());
+        Assertions.assertEquals("Glucoside X", tmpReadStructures.get(0).getTitle());
+        Assertions.assertEquals("Test_1", tmpReadStructures.get(0).getProperty(Exporter.ID_PROPERTY_KEY));
+        Assertions.assertEquals("CHEBI:12345", tmpReadStructures.get(0).getProperty("ChEBI_ID"));
+        Assertions.assertNull(tmpReadStructures.get(0).getProperty(Importer.MOLECULE_NAME_PROPERTY_KEY));
+        Assertions.assertEquals("Sugar_Removal_Utility_1", tmpReadStructures.get(1).getTitle());
+        Assertions.assertEquals("Sugar_Removal_Utility_1", tmpReadStructures.get(1).getProperty(Exporter.ID_PROPERTY_KEY));
+        Assertions.assertNull(tmpReadStructures.get(1).getProperty(Importer.MOLECULE_NAME_PROPERTY_KEY));
+        //the data models are not changed by the export
+        Assertions.assertEquals("Glucoside X", tmpMolecule.getProperties().get(Importer.MOLECULE_NAME_PROPERTY_KEY));
+        File tmpCsvFile = aTempDir.resolve("structures.csv").toFile();
+        tmpExporter.exportStructuresAsCsvFile(tmpCsvFile, List.of(tmpMolecule, tmpFragment), ';', false);
+        List<String> tmpLines = Files.readAllLines(tmpCsvFile.toPath());
+        Assertions.assertEquals("OCC1OC(OC2=CC=CC=C2)C(O)C(O)C1O;Glucoside X;Test_1", tmpLines.get(1));
+        Assertions.assertEquals("OC1=CC=CC=C1;Sugar_Removal_Utility_1;Sugar_Removal_Utility_1", tmpLines.get(2));
     }
     //
     /**

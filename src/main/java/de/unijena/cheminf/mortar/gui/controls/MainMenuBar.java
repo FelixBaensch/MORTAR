@@ -335,16 +335,6 @@ public class MainMenuBar extends MenuBar {
         return this.exportMenu;
     }
     //</editor-fold>
-    //<editor-fold desc="getMoleculesExportMenu" defaultstate="collapsed">
-    /**
-     * Returns the menu that is supposed to open a list of molecules export options.
-     *
-     * @return the menu that should open a list of molecules export options
-     */
-    public Menu getMoleculesExportMenu() {
-        return this.moleculesExportMenu;
-    }
-    //</editor-fold>
     //<editor-fold desc="getMoleculesExportToCSVMenuItem" defaultstate="collapsed">
     /**
      * Returns the menu item that is supposed to export the imported molecules to a CSV file.

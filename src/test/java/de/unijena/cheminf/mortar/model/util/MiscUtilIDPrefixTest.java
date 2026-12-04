@@ -28,6 +28,9 @@ package de.unijena.cheminf.mortar.model.util;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 
+import java.util.HashSet;
+import java.util.Set;
+
 /**
  * Tests the ID prefix creation of the {@link MiscUtil} class.
  *
@@ -62,5 +65,37 @@ public class MiscUtilIDPrefixTest {
         Assertions.assertEquals("short", MiscUtil.truncateIDPrefix("short", MiscUtil.ID_PREFIX_MAX_LENGTH));
         Assertions.assertEquals(MiscUtil.ID_PREFIX_DEFAULT, MiscUtil.truncateIDPrefix("___", 2));
         Assertions.assertThrows(IllegalArgumentException.class, () -> MiscUtil.truncateIDPrefix("abc", 0));
+    }
+    //
+    /**
+     * Tests that unique prefixes are created for names whose prefixes would collide, i.e. names that only differ after
+     * the maximum length, only in replaced characters, or only in non-ASCII characters, and that the unique prefixes
+     * do not exceed the maximum length.
+     */
+    @Test
+    public void testCreateUniqueIDPrefix() {
+        Set<String> tmpExistingPrefixes = new HashSet<>();
+        //two 45-character names that only differ at the end
+        String tmpNameOne = "A_very_long_pipeline_name_that_exceeds_the_1";
+        String tmpNameTwo = "A_very_long_pipeline_name_that_exceeds_the_2";
+        String tmpPrefixOne = MiscUtil.createUniqueIDPrefix(tmpNameOne, MiscUtil.ID_PREFIX_MAX_LENGTH, tmpExistingPrefixes);
+        tmpExistingPrefixes.add(tmpPrefixOne);
+        String tmpPrefixTwo = MiscUtil.createUniqueIDPrefix(tmpNameTwo, MiscUtil.ID_PREFIX_MAX_LENGTH, tmpExistingPrefixes);
+        tmpExistingPrefixes.add(tmpPrefixTwo);
+        Assertions.assertEquals(MiscUtil.createIDPrefix(tmpNameOne, MiscUtil.ID_PREFIX_MAX_LENGTH), tmpPrefixOne);
+        Assertions.assertNotEquals(tmpPrefixOne, tmpPrefixTwo);
+        Assertions.assertTrue(tmpPrefixTwo.endsWith("_1"));
+        Assertions.assertTrue(tmpPrefixTwo.length() <= MiscUtil.ID_PREFIX_MAX_LENGTH);
+        //a name that is extended by "_1" because of an existing fragmentation with the same name
+        String tmpPrefixThree = MiscUtil.createUniqueIDPrefix(tmpNameOne + "_1", MiscUtil.ID_PREFIX_MAX_LENGTH, tmpExistingPrefixes);
+        Assertions.assertFalse(tmpExistingPrefixes.contains(tmpPrefixThree));
+        Assertions.assertTrue(tmpPrefixThree.length() <= MiscUtil.ID_PREFIX_MAX_LENGTH);
+        //names that only differ in replaced or non-ASCII characters
+        tmpExistingPrefixes.add(MiscUtil.createUniqueIDPrefix("A B", MiscUtil.ID_PREFIX_MAX_LENGTH, tmpExistingPrefixes));
+        Assertions.assertEquals("A_B_1", MiscUtil.createUniqueIDPrefix("A_B", MiscUtil.ID_PREFIX_MAX_LENGTH, tmpExistingPrefixes));
+        tmpExistingPrefixes.add(MiscUtil.createUniqueIDPrefix("ÄÖÜ", MiscUtil.ID_PREFIX_MAX_LENGTH, tmpExistingPrefixes));
+        tmpExistingPrefixes.add(MiscUtil.createUniqueIDPrefix("äöü", MiscUtil.ID_PREFIX_MAX_LENGTH, tmpExistingPrefixes));
+        Assertions.assertTrue(tmpExistingPrefixes.containsAll(Set.of(MiscUtil.ID_PREFIX_DEFAULT, MiscUtil.ID_PREFIX_DEFAULT + "_1")));
+        Assertions.assertThrows(NullPointerException.class, () -> MiscUtil.createUniqueIDPrefix("abc", 40, null));
     }
 }

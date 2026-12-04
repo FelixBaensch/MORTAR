@@ -283,6 +283,11 @@ public class Exporter {
     private static final String FRAGMENTS_EXPORT_DIRECTORY_NAME = "MORTAR_Fragments_Export";
     //
     /**
+     * File name proposal for structure exports if no proposal is given.
+     */
+    private static final String DEFAULT_STRUCTURE_EXPORT_FILE_NAME = "Structures";
+    //
+    /**
      * Font for cells in exported PDF files.
      */
     private static final Font PDF_CELL_FONT = FontFactory.getFont(FontFactory.TIMES, 12, Font.BOLD);
@@ -400,7 +405,7 @@ public class Exporter {
             throws NullPointerException, UnsupportedOperationException {
         Objects.requireNonNull(aParentStage, "aParentStage must not be null");
         Objects.requireNonNull(anExportType, "anExportType must not be null");
-        String tmpFileName = Objects.requireNonNullElse(aFileNameProposal, "Structures").replaceAll("\\s+", "_").trim();
+        String tmpFileName = Objects.requireNonNullElse(aFileNameProposal, Exporter.DEFAULT_STRUCTURE_EXPORT_FILE_NAME).replaceAll("\\s+", "_").trim();
         FileExtension tmpExtension;
         String tmpDescription;
         switch (anExportType) {
@@ -420,7 +425,8 @@ public class Exporter {
     //
     /**
      * Exports the given structures (molecules or fragments) to a CSV file containing their SMILES codes, names, and
-     * MORTAR IDs (columns in this order). Fragments that have no name are written with their ID as name.
+     * MORTAR IDs (columns in this order). Fragments are written with their ID as name, see
+     * {@link #getNameForExport(MoleculeDataModel)}.
      * If frequencies should be exported, the molecule frequency and molecule percentage of all given fragments are
      * added as further columns (left empty for structures that are no fragments). In the names, the given separator
      * character is replaced by a placeholder character ('_').
@@ -491,7 +497,7 @@ public class Exporter {
                     // also occur in SMILES strings!
                     tmpStructureLine.append(String.format("%n%s", tmpStructure.getUniqueSmiles()));
                     if (anIsNameExported) {
-                        tmpStructureLine.append(aSeparator).append(tmpStructure.getName().replace(aSeparator, tmpReplacementChar));
+                        tmpStructureLine.append(aSeparator).append(Exporter.getNameForExport(tmpStructure).replace(aSeparator, tmpReplacementChar));
                     }
                     tmpStructureLine.append(aSeparator).append(Objects.requireNonNullElse(tmpStructure.getId(), ""));
                     if (anIsFrequencyExported) {
@@ -519,8 +525,10 @@ public class Exporter {
      * structures as SMILES codes only, the atom containers are re-created from the SMILES codes and, optionally, 2D atom
      * coordinates are generated for layout purposes (otherwise, all atom coordinates are 0); no 3D information of the
      * originally imported file is retained. The structure
-     * name (for fragments without name, their ID) is used as title of the respective record and the MORTAR ID is
-     * written to the data field {@link #ID_PROPERTY_KEY}. Whether the MDL V3000 format is always used depends on the
+     * name (for fragments, their ID, see {@link #getNameForExport(MoleculeDataModel)}) is used as title of the
+     * respective record and the MORTAR ID is written to the data field {@link #ID_PROPERTY_KEY}. Further data fields of
+     * imported molecules are kept, except for the MORTAR-internal name field {@link Importer#MOLECULE_NAME_PROPERTY_KEY},
+     * which would only duplicate the title. Whether the MDL V3000 format is always used depends on the
      * alwaysMDLV3000FormatAtExportSetting of the instance's settingsContainer. If a structure could not be exported in
      * the first place, a second attempt with a kekulized clone is made.
      * Returns a list containing SMILES of the structures that caused an error when exported.
@@ -559,6 +567,8 @@ public class Exporter {
                     //cloned to not alter a possibly cached atom container of the data model
                     IAtomContainer tmpAtomContainer = tmpStructure.getAtomContainer().clone();
                     this.setNameAndID(tmpAtomContainer, tmpStructure);
+                    //internal field that would only duplicate the title
+                    tmpAtomContainer.removeProperty(Importer.MOLECULE_NAME_PROPERTY_KEY);
                     if (aGenerate2dAtomCoordinates) {
                         try {
                             ChemUtil.generate2DCoordinates(tmpAtomContainer);
@@ -1492,15 +1502,31 @@ public class Exporter {
     }
     //
     /**
-     * Sets the name of the given data model (for fragments without name, their ID) as title of the given atom container
-     * and its MORTAR ID, if available, as property under the key {@link #ID_PROPERTY_KEY}, so that both are written to
-     * exported chemical files.
+     * Returns the name under which the given structure is exported: for fragments their ID, since a fragmenter may
+     * give a fragment the name of its parent molecule (e.g. the Sugar Removal Utility), which would then become the
+     * name of the fragment when the exported file is re-imported; for molecules and fragments without ID their name.
+     *
+     * @param aStructure molecule or fragment to export
+     * @return name to export
+     */
+    private static String getNameForExport(MoleculeDataModel aStructure) {
+        String tmpID = aStructure.getId();
+        if (aStructure instanceof FragmentDataModel && tmpID != null && !tmpID.isBlank()) {
+            return tmpID;
+        }
+        return aStructure.getName();
+    }
+    //
+    /**
+     * Sets the name of the given data model (for fragments, their ID, see {@link #getNameForExport(MoleculeDataModel)})
+     * as title of the given atom container and its MORTAR ID, if available, as property under the key
+     * {@link #ID_PROPERTY_KEY}, so that both are written to exported chemical files.
      *
      * @param anAtomContainer atom container to be exported
      * @param aDataModel data model the atom container was created from
      */
     private void setNameAndID(IAtomContainer anAtomContainer, MoleculeDataModel aDataModel) {
-        anAtomContainer.setTitle(aDataModel.getName());
+        anAtomContainer.setTitle(Exporter.getNameForExport(aDataModel));
         if (aDataModel.getId() != null) {
             anAtomContainer.setProperty(Exporter.ID_PROPERTY_KEY, aDataModel.getId());
         }

@@ -27,6 +27,7 @@ package de.unijena.cheminf.mortar.model.util;
 
 import java.text.SimpleDateFormat;
 import java.time.Instant;
+import java.util.Collection;
 import java.util.Date;
 import java.util.Objects;
 import java.util.UUID;
@@ -121,6 +122,33 @@ public final class MiscUtil {
         }
         String tmpPrefix = MiscUtil.stripUnderscores(anIDPrefix.substring(0, aMaxLength));
         return tmpPrefix.isEmpty() ? MiscUtil.ID_PREFIX_DEFAULT : tmpPrefix;
+    }
+    //
+    /**
+     * Creates a prefix for the IDs of molecules or fragments from the given base name as described in
+     * {@link #createIDPrefix(String, int)} that is not contained in the given existing prefixes. If it is, e.g. because
+     * two names only differ after the maximum length or only in characters that are replaced, a consecutive number is
+     * appended after truncating the prefix, so that the result does not exceed the maximum length, e.g. "A_B_1" for the
+     * base name "A_B" if the prefix "A_B" of the base name "A B" already exists.
+     *
+     * @param aBaseName name to derive the prefix from
+     * @param aMaxLength maximum length of the returned prefix
+     * @param anExistingPrefixes prefixes that are already in use
+     * @return ID prefix that is not contained in the given existing prefixes
+     * @throws NullPointerException if the given existing prefixes are null
+     * @throws IllegalArgumentException if the given maximum length is smaller than 1
+     */
+    public static String createUniqueIDPrefix(String aBaseName, int aMaxLength, Collection<String> anExistingPrefixes)
+            throws NullPointerException, IllegalArgumentException {
+        Objects.requireNonNull(anExistingPrefixes, "anExistingPrefixes (instance of Collection) is null");
+        String tmpFullPrefix = MiscUtil.createIDPrefix(aBaseName);
+        String tmpPrefix = MiscUtil.truncateIDPrefix(tmpFullPrefix, aMaxLength);
+        int tmpCounter = 0;
+        while (anExistingPrefixes.contains(tmpPrefix)) {
+            String tmpSuffix = "_" + ++tmpCounter;
+            tmpPrefix = MiscUtil.truncateIDPrefix(tmpFullPrefix, Math.max(1, aMaxLength - tmpSuffix.length())) + tmpSuffix;
+        }
+        return tmpPrefix;
     }
     //
     /**
