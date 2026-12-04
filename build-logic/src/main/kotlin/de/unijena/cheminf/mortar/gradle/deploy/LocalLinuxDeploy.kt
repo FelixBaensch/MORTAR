@@ -43,12 +43,13 @@ import javax.inject.Inject
  *
  * This task prepares and builds a DEB or RPM using the jpackage tool. It mirrors the
  * GitHub Actions configuration used in .github/workflows/deployment.yml. It packages the jars of
- * the installed distribution (installDist), keeping only the Linux (x64) JavaFX jars.
+ * the installed distribution (installDist), keeping only the Linux (x64) JavaFX jars. The package
+ * installs a desktop entry, so that MORTAR appears in the apps menu.
  *
  * Pre-checks before invocation:
  * - current OS must be Linux
  * - jpackage must be available on PATH (provided by JDK 14+)
- * - icon Images/MORTAR-icon.icns must exist (matching the workflow)
+ * - icon Images/Mortar_Logo_Icon1.png must exist (jpackage needs a PNG icon on Linux)
  * - the installed distribution (build/install/MORTAR/lib) must exist
  *
  * @author Martin Urban
@@ -108,8 +109,15 @@ open class LocalLinuxDeploy @Inject constructor(
             "--about-url", MortarBundle.message(PropertyNames.LOCAL_DEPLOY_ABOUT_URL),
             // Pass as two separate options for best compatibility
             "--java-options", MortarBundle.message(PropertyNames.LOCAL_DEPLOY_UNIX_JAVA_OPTION_1),
-            "--java-options", MortarBundle.message(PropertyNames.LOCAL_DEPLOY_UNIX_JAVA_OPTION_2)
+            "--java-options", MortarBundle.message(PropertyNames.LOCAL_DEPLOY_UNIX_JAVA_OPTION_2),
+            // Without this option, jpackage creates no desktop entry and the app does not appear in the apps menu
+            "--linux-shortcut",
+            "--linux-menu-group", MortarBundle.message(PropertyNames.LOCAL_DEPLOY_LINUX_MENU_GROUP)
         )
+        if (pkgType == "deb") {
+            // The "Section" field of the DEB control file (for RPM, jpackage would use it as the deprecated "Group" tag)
+            cmd += listOf("--linux-app-category", MortarBundle.message(PropertyNames.LOCAL_DEPLOY_LINUX_APP_CATEGORY))
+        }
 
         execOperations.exec {
             workingDir = project.rootDir
