@@ -175,8 +175,8 @@ jobs:
       # .github/scripts/check-smoke-test-logs.sh: no uncaught exception, no SEVERE error, and a completed startup.
       # This catches packages that build fine but cannot start (e.g., a broken class path) as well as errors during
       # startup that MORTAR catches itself: MainApp.start() logs those as SEVERE and shows them in a modal dialog that
-      # blocks until the timeout, so the app looks like it is still running. Afterwards, it checks that the DEB adds
-      # MORTAR to the apps menu.
+      # blocks until the timeout, so the app looks like it is still running. Afterwards, it checks that the DEB and
+      # the RPM add MORTAR to the apps menu.
       # It runs after building and uploading both packages, so that a failing smoke test neither prevents the RPM
       # build nor withholds the DEB needed to debug it.
       - name: Smoke-test the DEB
@@ -202,8 +202,9 @@ jobs:
           if [ "$tmpExit" -ne 124 ] && [ "$tmpExit" -ne 137 ]; then echo "::error::MORTAR exited with code $tmpExit within 30 s"; exit 1; fi
           bash .github/scripts/check-smoke-test-logs.sh "$RUNNER_TEMP/smoke.log" "$tmpLogDir"
           # The DEB must also put MORTAR in the apps menu: jpackage only does that with --linux-shortcut, which adds a
-          # desktop entry under /opt/mortar/lib that the postinst script registers. Its icon must be a PNG, since that
-          # is the only format jpackage supports for it on Linux.
+          # desktop entry under /opt/mortar/lib that the postinst script registers. Its icon must be MORTAR's own: if
+          # jpackage rejects the icon (e.g., one that is not a PNG), it only logs a warning and ships its default Java
+          # icon (also a PNG) instead, so the file is compared with the one configured in icon.path.linux.
           # (files only, outside the bundled runtime: its legal notices contain a folder named java.desktop)
           tmpDesktopFile=$(find "$RUNNER_TEMP/deb/opt/mortar" -type f -name "*.desktop" -not -path "*/lib/runtime/*" | head -n 1)
           if [ -z "$tmpDesktopFile" ]; then echo "::error::The DEB contains no desktop entry, so MORTAR does not appear in the apps menu"; exit 1; fi
@@ -213,8 +214,11 @@ jobs:
           dpkg-deb -e build/jpackage/out/*.deb "$RUNNER_TEMP/deb-control"
           if ! grep -qF "$(basename "$tmpDesktopFile")" "$RUNNER_TEMP/deb-control/postinst"; then echo "::error::The postinst script of the DEB does not register the desktop entry"; exit 1; fi
           tmpIconPath=$(sed -n "s/^Icon=//p" "$tmpDesktopFile")
-          tmpIconType=$(file --brief --mime-type "$RUNNER_TEMP/deb$tmpIconPath")
-          if [ "$tmpIconType" != "image/png" ]; then echo "::error::The menu icon $tmpIconPath is $tmpIconType, not a PNG"; exit 1; fi
+          tmpExpectedIcon=$(sed -n "s/^icon\.path\.linux=//p" build-logic/src/main/resources/messages/MortarBundle.properties | tr -d "\r")
+          if ! cmp -s "$tmpExpectedIcon" "$RUNNER_TEMP/deb$tmpIconPath"; then echo "::error::The menu icon $tmpIconPath is not MORTAR's icon ($tmpExpectedIcon)"; exit 1; fi
+          # The RPM gets the same jpackage options (LocalLinuxDeploy.kt), so its %post script must register a desktop
+          # entry as well
+          if ! rpm -qp --scripts build/jpackage/out/*.rpm | grep -q "xdg-desktop-menu install"; then echo "::error::The RPM does not register a desktop entry"; exit 1; fi
           echo "Menu entry check passed"
 
   build-fat-jars:
