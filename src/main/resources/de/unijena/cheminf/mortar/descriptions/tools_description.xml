@@ -31,6 +31,13 @@
         <author>CDK Community</author>
         <license>LGPL v2.1</license>
     </externalTool>
+    <!-- TODO: update cdk-scaffold to 2.14.x as soon as it is released (see gradle/libs.versions.toml) -->
+    <externalTool>
+        <name>CDK-Scaffold</name>
+        <version>2.13</version>
+        <author>CDK Community</author>
+        <license>LGPL v2.1</license>
+    </externalTool>
     <externalTool>
         <name>MolWURCS</name>
         <version>0.12.1</version>
