@@ -124,8 +124,9 @@ import java.util.logging.Logger;
  * <p>
  * Afterwards, cut bonds are saturated with implicit hydrogen atoms (if the respective setting is active) and the
  * stereo chemistry of the input molecule is transferred to the fragments (if the respective setting is active):
- * tetrahedral stereocenters whose neighbors are all kept, and double bonds with at least one kept substituent on each
- * side, if they are still stereogenic in the fragment.
+ * tetrahedral stereocenters, whose cut neighbors are replaced by the respective pseudo atom or, with hydrogen
+ * saturation, by an implicit hydrogen atom, and double bonds with at least one kept substituent on each side, if they
+ * are still stereogenic in the fragment.
  * </p>
  * <p>
  * Known limitation (outside of this class): if stereo chemistry is regarded in MORTAR, the unique SMILES codes of the
@@ -553,7 +554,7 @@ public class AlkylStructureFragmenter implements IMoleculeFragmenter {
      * A molecule is fragmentable if it contains at least one carbon atom, only carbon and hydrogen atoms (no hetero or
      * pseudo atoms) and only single, double, triple or quadruple bonds, or aromatic bonds without assigned bond order.
      * Non-fragmentable molecules are not filtered if they are to be kept in the pipeline (see
-     * {@link #setKeepNonFragmentableMoleculesSetting(boolean)}); they are then returned unchanged as single fragment.
+     * {@link #setKeepNonFragmentableMoleculesSetting(boolean)}); they are then returned as unchanged copy.
      * Null or empty molecules and molecules containing null atoms are always filtered.
      * </p>
      */
@@ -613,8 +614,8 @@ public class AlkylStructureFragmenter implements IMoleculeFragmenter {
      * {@inheritDoc}
      * <p>
      * See the class documentation for the fragmentation rules. A non-fragmentable molecule (see
-     * {@link #shouldBeFiltered(IAtomContainer)}) is returned unchanged as single fragment if non-fragmentable molecules
-     * are kept in the pipeline.
+     * {@link #shouldBeFiltered(IAtomContainer)}) is returned as unchanged copy if non-fragmentable molecules are kept in
+     * the pipeline.
      * </p>
      */
     @Override
@@ -623,7 +624,7 @@ public class AlkylStructureFragmenter implements IMoleculeFragmenter {
         if (!this.isFragmentable(aMolecule)) {
             if (this.keepNonFragmentableMoleculesSetting.get() && !this.shouldBeFiltered(aMolecule)) {
                 List<IAtomContainer> tmpUnchangedMoleculeList = new ArrayList<>(1);
-                tmpUnchangedMoleculeList.add(aMolecule);
+                tmpUnchangedMoleculeList.add(aMolecule.clone());
                 return tmpUnchangedMoleculeList;
             }
             throw new IllegalArgumentException("The given molecule cannot be fragmented but should be filtered.");
@@ -869,6 +870,8 @@ public class AlkylStructureFragmenter implements IMoleculeFragmenter {
             tmpAtomCopies[i] = tmpFragment.getAtom(tmpFragment.getAtomCount() - 1);
         }
         IBond[] tmpBondCopies = new IBond[aMolecule.getBondCount()];
+        //pseudo atoms of the cut bonds, at index 2 * bond index for the begin and 2 * bond index + 1 for the end atom
+        IAtom[] tmpPseudoAtomCopies = new IAtom[2 * aMolecule.getBondCount()];
         int[] tmpCutBondOrderSum = new int[tmpAtomCount];
         for (int i = 0; i < aMolecule.getBondCount(); i++) {
             IBond tmpBond = aMolecule.getBond(i);
@@ -892,8 +895,9 @@ public class AlkylStructureFragmenter implements IMoleculeFragmenter {
                     IPseudoAtom tmpPseudoAtom = this.builder.newInstance(IPseudoAtom.class);
                     tmpPseudoAtom.setImplicitHydrogenCount(0);
                     tmpFragment.addAtom(tmpPseudoAtom);
-                    tmpFragment.addBond(this.builder.newInstance(IBond.class, tmpAtomCopies[tmpAtomIndex],
-                            tmpFragment.getAtom(tmpFragment.getAtomCount() - 1), IBond.Order.SINGLE));
+                    IAtom tmpPseudoAtomCopy = tmpFragment.getAtom(tmpFragment.getAtomCount() - 1);
+                    tmpFragment.addBond(this.builder.newInstance(IBond.class, tmpAtomCopies[tmpAtomIndex], tmpPseudoAtomCopy, IBond.Order.SINGLE));
+                    tmpPseudoAtomCopies[2 * i + (tmpAtomIndex == tmpBegin ? 0 : 1)] = tmpPseudoAtomCopy;
                 } else {
                     tmpCutBondOrderSum[tmpAtomIndex] += tmpBond.getOrder() == null || tmpBond.getOrder() == IBond.Order.UNSET
                             ? 1 : tmpBond.getOrder().numeric();
@@ -906,7 +910,7 @@ public class AlkylStructureFragmenter implements IMoleculeFragmenter {
             }
         }
         if (this.preserveStereoChemistrySetting.get()) {
-            this.transferStereoChemistry(aMolecule, anIsBondKeptArray, tmpAtomCopies, tmpBondCopies);
+            this.transferStereoChemistry(aMolecule, anIsBondKeptArray, tmpAtomCopies, tmpBondCopies, tmpPseudoAtomCopies, tmpSaturate);
             for (IAtomContainer tmpFragment : tmpFragments) {
                 this.removeNonStereogenicElements(tmpFragment);
             }
@@ -1170,8 +1174,11 @@ public class AlkylStructureFragmenter implements IMoleculeFragmenter {
     }
 
     /**
-     * Transfers the tetrahedral and double bond stereo elements of the given molecule to the fragments. A tetrahedral
-     * element is transferred if all neighbors of its stereocenter are kept. A double bond element is transferred if each
+     * Transfers the tetrahedral and double bond stereo elements of the given molecule to the fragments. In a tetrahedral
+     * element, a cut neighbor of the stereocenter is replaced by the pseudo atom of the cut bond or, with hydrogen
+     * saturation, by the stereocenter itself (i.e. the implicit hydrogen atom that takes the place of the neighbor);
+     * without saturation, the element is not transferred. Elements that are no longer stereogenic are removed
+     * afterwards (see {@link #removeNonStereogenicElements(IAtomContainer)}). A double bond element is transferred if each
      * atom of the double bond keeps at least one substituent: if the substituent the element refers to is cut, the
      * other substituent of the same atom is used instead and the configuration is inverted accordingly, so that the
      * result does not depend on which substituent the element of the given molecule refers to.
@@ -1180,24 +1187,37 @@ public class AlkylStructureFragmenter implements IMoleculeFragmenter {
      * @param anIsBondKeptArray kept bonds
      * @param anAtomCopyArray fragment atoms, indexed by the index of the original atom
      * @param aBondCopyArray fragment bonds, indexed by the index of the original bond (null if cut)
+     * @param aPseudoAtomCopyArray pseudo atoms of the cut bonds, at index 2 * bond index for the begin and
+     *                             2 * bond index + 1 for the end atom of the bond (null if there is none)
+     * @param anIsSaturated whether the free valences of the fragments are saturated with hydrogen atoms
      */
     private void transferStereoChemistry(IAtomContainer aMolecule, boolean[] anIsBondKeptArray, IAtom[] anAtomCopyArray,
-                                         IBond[] aBondCopyArray) {
+                                         IBond[] aBondCopyArray, IAtom[] aPseudoAtomCopyArray, boolean anIsSaturated) {
         for (IStereoElement tmpElement : aMolecule.stereoElements()) {
             try {
                 if (tmpElement instanceof ITetrahedralChirality tmpChirality) {
                     IAtom tmpFocus = tmpChirality.getChiralAtom();
                     IAtom[] tmpLigands = tmpChirality.getLigands();
                     IAtom[] tmpLigandCopies = new IAtom[tmpLigands.length];
+                    IAtom tmpFocusCopy = anAtomCopyArray[aMolecule.indexOf(tmpFocus)];
                     boolean tmpIsComplete = true;
-                    for (int i = 0; i < tmpLigands.length; i++) {
+                    for (int i = 0; i < tmpLigands.length && tmpIsComplete; i++) {
                         IBond tmpBond = aMolecule.getBond(tmpFocus, tmpLigands[i]);
-                        //implicit hydrogen is represented by the focus itself
-                        tmpIsComplete &= tmpLigands[i].equals(tmpFocus) || (tmpBond != null && anIsBondKeptArray[aMolecule.indexOf(tmpBond)]);
-                        tmpLigandCopies[i] = anAtomCopyArray[aMolecule.indexOf(tmpLigands[i])];
+                        if (tmpLigands[i].equals(tmpFocus) || Objects.isNull(tmpBond)) {
+                            //implicit hydrogen is represented by the focus itself
+                            tmpIsComplete = tmpLigands[i].equals(tmpFocus);
+                            tmpLigandCopies[i] = tmpFocusCopy;
+                        } else if (anIsBondKeptArray[aMolecule.indexOf(tmpBond)]) {
+                            tmpLigandCopies[i] = anAtomCopyArray[aMolecule.indexOf(tmpLigands[i])];
+                        } else {
+                            int tmpBondIndex = aMolecule.indexOf(tmpBond);
+                            IAtom tmpPseudoAtomCopy = aPseudoAtomCopyArray[2 * tmpBondIndex + (tmpBond.getBegin().equals(tmpFocus) ? 0 : 1)];
+                            //the cut neighbor is replaced by its pseudo atom or by an implicit hydrogen atom (the focus itself)
+                            tmpLigandCopies[i] = Objects.nonNull(tmpPseudoAtomCopy) ? tmpPseudoAtomCopy : tmpFocusCopy;
+                            tmpIsComplete = Objects.nonNull(tmpPseudoAtomCopy) || anIsSaturated;
+                        }
                     }
                     if (tmpIsComplete) {
-                        IAtom tmpFocusCopy = anAtomCopyArray[aMolecule.indexOf(tmpFocus)];
                         tmpFocusCopy.getContainer().addStereoElement(
                                 new TetrahedralChirality(tmpFocusCopy, tmpLigandCopies, tmpChirality.getStereo()));
                     }

@@ -49,6 +49,7 @@ import org.openscience.cdk.stereo.TetrahedralChirality;
 import org.openscience.cdk.tools.manipulator.AtomContainerManipulator;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -130,7 +131,8 @@ public class AlkylStructureFragmenterIntegrationTest {
             "C(=C/c1ccccc1)\\c1ccccc1", "C[C@H]1CC[C@@H](C(C)C)CC1", "C[C@@H]1CC[C@H](C)C1/C=C/C",
             "C1CC[C@H]2CCCC[C@@H]2C1", "C1CC[C@H]2CCCC[C@H]2C1", "C[C@H]1CC[C@H]2CCCC[C@@H]2C1", "C1C[C@H]2CCC[C@@H]2C1",
             "CC(C)(C)[C@H]1CC[C@@H](C(C)(C)C)CC1", "CC[C@H]1CC[C@H](C(C)(C)C)CC1",
-            "C=C/C(C)=C/C=C", "C\\C(C=C)=C/C=C", "CC(/C=C)=C\\C=C", "CC(=C\\c1ccccc1)/c1ccccc1", "C/C(=C\\c1ccccc1)c1ccccc1"};
+            "C=C/C(C)=C/C=C", "C\\C(C=C)=C/C=C", "CC(/C=C)=C\\C=C", "CC(=C\\c1ccccc1)/c1ccccc1", "C/C(=C\\c1ccccc1)c1ccccc1",
+            "C[C@]12CCCC[C@@H]1CCCC2", "C[C@@]12CCCC[C@@H]1CCCC2", "C[C@H](C=CC=C)C1CCCCC1", "CC[C@@H](C)C(C)(C)C1CCCCC1"};
     /**
      * Aromaticity model used to normalize fragment SMILES.
      */
@@ -534,25 +536,48 @@ public class AlkylStructureFragmenterIntegrationTest {
         for (IStereoElement tmpInputElement : aMolecule.stereoElements()) {
             if (tmpInputElement instanceof TetrahedralChirality tmpChirality) {
                 int tmpFocus = aMolecule.indexOf(tmpChirality.getChiralAtom());
-                List<Integer> tmpInputCarriers = new ArrayList<>(4);
-                boolean tmpIsComplete = tmpFocus >= 0;
-                for (IAtom tmpCarrier : tmpChirality.getLigands()) {
-                    int tmpCarrierIndex = aMolecule.indexOf(tmpCarrier);
-                    tmpInputCarriers.add(tmpCarrierIndex);
-                    tmpIsComplete &= tmpCarrierIndex >= 0 && (tmpCarrierIndex == tmpFocus
-                            || aUsedBondKeys.contains(this.atomPairKey(tmpFocus, tmpCarrierIndex)));
+                if (tmpFocus < 0) {
+                    AlkylStructureFragmenterIntegrationTest.STEREO_STATISTICS.merge("tetrahedral centers with cut neighbors (not transferable)", 1, Integer::sum);
+                    continue;
+                }
+                IAtomContainer tmpFragment = aFragmentList.get(tmpFragmentIndex[tmpFocus]);
+                IAtom tmpFocusAtom = this.getFragmentAtom(tmpFragment, tmpFocus);
+                List<IAtom> tmpPseudoNeighbors = new ArrayList<>(4);
+                for (IAtom tmpNeighbor : tmpFocusAtom.neighbors()) {
+                    if (this.isPseudo(tmpNeighbor)) {
+                        tmpPseudoNeighbors.add(tmpNeighbor);
+                    }
+                }
+                //expected ligands in the fragment: the kept neighbors and, for every cut neighbor, a pseudo atom of the focus
+                // or, with hydrogen saturation, an implicit hydrogen atom (represented by the focus itself)
+                boolean tmpIsSaturated = anASF.getFragmentSaturationSetting() == IMoleculeFragmenter.FragmentSaturationOption.HYDROGEN_SATURATION;
+                IAtom[] tmpLigands = tmpChirality.getLigands();
+                IAtom[] tmpExpectedLigands = new IAtom[tmpLigands.length];
+                boolean tmpIsComplete = true;
+                int tmpReplacedCount = 0;
+                for (int i = 0; i < tmpLigands.length && tmpIsComplete; i++) {
+                    int tmpCarrierIndex = aMolecule.indexOf(tmpLigands[i]);
+                    if (tmpCarrierIndex == tmpFocus) {
+                        tmpExpectedLigands[i] = tmpFocusAtom;
+                    } else if (tmpCarrierIndex >= 0 && aUsedBondKeys.contains(this.atomPairKey(tmpFocus, tmpCarrierIndex))) {
+                        tmpExpectedLigands[i] = this.getFragmentAtom(tmpFragment, tmpCarrierIndex);
+                    } else if (!tmpPseudoNeighbors.isEmpty()) {
+                        tmpExpectedLigands[i] = tmpPseudoNeighbors.get(Math.min(tmpReplacedCount++, tmpPseudoNeighbors.size() - 1));
+                    } else if (tmpIsSaturated) {
+                        tmpExpectedLigands[i] = tmpFocusAtom;
+                    } else {
+                        tmpIsComplete = false;
+                    }
                 }
                 if (!tmpIsComplete) {
                     AlkylStructureFragmenterIntegrationTest.STEREO_STATISTICS.merge("tetrahedral centers with cut neighbors (not transferable)", 1, Integer::sum);
                     continue;
                 }
-                IAtomContainer tmpFragment = aFragmentList.get(tmpFragmentIndex[tmpFocus]);
-                IAtom[] tmpExpectedLigands = new IAtom[tmpInputCarriers.size()];
-                for (int i = 0; i < tmpExpectedLigands.length; i++) {
-                    tmpExpectedLigands[i] = this.getFragmentAtom(tmpFragment, tmpInputCarriers.get(i));
-                }
-                Boolean tmpIsStereogenic = this.isStereogenicInFragment(tmpFragment, new TetrahedralChirality(
-                        this.getFragmentAtom(tmpFragment, tmpFocus), tmpExpectedLigands, tmpChirality.getStereo()));
+                //two implicit hydrogen atoms or two (equivalent) pseudo atoms exclude a stereocenter
+                Set<IAtom> tmpDistinctLigands = new HashSet<>(Arrays.asList(tmpExpectedLigands));
+                long tmpPseudoLigandCount = Arrays.stream(tmpExpectedLigands).filter(this::isPseudo).count();
+                Boolean tmpIsStereogenic = tmpDistinctLigands.size() < tmpExpectedLigands.length || tmpPseudoLigandCount > 1 ? Boolean.FALSE
+                        : this.isStereogenicInFragment(tmpFragment, new TetrahedralChirality(tmpFocusAtom, tmpExpectedLigands, tmpChirality.getStereo()));
                 if (tmpIsStereogenic == null) {
                     //e.g. fragments with pseudo atoms, both results are accepted
                     AlkylStructureFragmenterIntegrationTest.STEREO_STATISTICS.merge("tetrahedral centers not checkable (no InChI)", 1, Integer::sum);
@@ -578,11 +603,16 @@ public class AlkylStructureFragmenterIntegrationTest {
                     continue;
                 }
                 tmpUnmatchedFragmentElements.remove(tmpFragmentChirality);
+                //ligands compared by their position in the fragment (pseudo atoms have no input index)
+                List<Integer> tmpExpectedCarriers = new ArrayList<>(4);
+                for (IAtom tmpCarrier : tmpExpectedLigands) {
+                    tmpExpectedCarriers.add(tmpFragment.indexOf(tmpCarrier));
+                }
                 List<Integer> tmpFragmentCarriers = new ArrayList<>(4);
                 for (IAtom tmpCarrier : tmpFragmentChirality.getLigands()) {
-                    tmpFragmentCarriers.add(tmpCarrier.getProperty(AlkylStructureFragmenter.INTERNAL_ASF_ATOM_INDEX_PROPERTY_KEY));
+                    tmpFragmentCarriers.add(tmpFragment.indexOf(tmpCarrier));
                 }
-                Integer tmpParity = this.permutationParity(tmpInputCarriers, tmpFragmentCarriers);
+                Integer tmpParity = this.permutationParity(tmpExpectedCarriers, tmpFragmentCarriers);
                 if (tmpParity == null) {
                     tmpViolations.add(String.format("%s: stereo center %d has different neighbors in fragment", aContext, tmpFocus));
                 } else if ((tmpChirality.getConfigOrder() == tmpFragmentChirality.getConfigOrder()) != (tmpParity == 0)) {

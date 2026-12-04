@@ -147,6 +147,8 @@ public class AlkylStructureFragmenterTest {
             Assertions.assertTrue(tmpASF.canBeFragmented(tmpMolecule), tmpSmiles);
             List<IAtomContainer> tmpFragments = tmpASF.fragmentMolecule(tmpMolecule);
             Assertions.assertEquals(1, tmpFragments.size(), tmpSmiles);
+            //a copy is returned, not the given instance
+            Assertions.assertNotSame(tmpMolecule, tmpFragments.getFirst(), tmpSmiles);
             Assertions.assertEquals(ChemUtil.createUniqueSmiles(tmpMolecule, false), ChemUtil.createUniqueSmiles(tmpFragments.getFirst(), false));
             tmpASF.setKeepNonFragmentableMoleculesSetting(false);
             Assertions.assertFalse(tmpASF.canBeFragmented(tmpMolecule), tmpSmiles);
@@ -473,7 +475,8 @@ public class AlkylStructureFragmenterTest {
      * active), also the relative configuration of fused ring systems (cis- and trans-decalin); stereo elements of atoms
      * that are no stereocenters anymore after the fragmentation are removed; the stereo chemistry of a double bond does
      * not depend on which substituent the stereo element of the input refers to (different notations of the same
-     * molecules).
+     * molecules); cut neighbors of a stereocenter are replaced by an implicit hydrogen atom or a pseudo atom, so that
+     * the stereocenter is kept if it is still one.
      *
      * @throws Exception if a SMILES cannot be parsed or the fragmentation fails
      */
@@ -486,9 +489,10 @@ public class AlkylStructureFragmenterTest {
                 {"c1ccccc1[C@@H](C1CCC2CCCC12)C1CCCCC1", true, "c1ccc(cc1)[C@H](C2CCCCC2)C3CCC4CCCC43"},
                 {"c1ccccc1[C@@H](C1CCC2CCCC12)C1CCCCC1", false, "c1ccc(cc1)C(C2CCCCC2)C3CCC4CCCC43"},
                 //steroid skeleton: the two former stereocenters next to the ring bear two methyl groups after the
-                // fragmentation and are therefore no stereocenters anymore, only the three ring stereocenters are kept
+                // fragmentation and are therefore no stereocenters anymore; the ring stereocenters are kept, also the
+                // ring fusion atom whose cut methyl group is replaced by an implicit hydrogen atom
                 {"CCCC[C@H](C)[C@H]1CC[C@]2(C)[C@H](CC[C@@H]2[C@H]1C)[C@H](C)CCCC(C)C", true,
-                        "*C(*)* CC(C)[C@H]1CCC2[C@H](CC[C@@H]2C(C)C)C1 CCC C C CC C C"},
+                        "*C(*)* CC(C)[C@H]1CC[C@H]2[C@H](CC[C@@H]2C(C)C)C1 CCC C C CC C C"},
                 //trans- and cis-decalin, the bridgehead atoms are stereocenters only relative to each other
                 {"C1CC[C@H]2CCCC[C@@H]2C1", true, "C1CC[C@H]2CCCC[C@@H]2C1"},
                 {"C1CC[C@H]2CCCC[C@H]2C1", true, "C1CC[C@H]2CCCC[C@H]2C1"},
@@ -500,12 +504,23 @@ public class AlkylStructureFragmenterTest {
                 {"C\\C(C=C)=C/C=C", true, "C C=C/C=C/C=C"},
                 {"CC(/C=C)=C\\C=C", true, "C C=C/C=C/C=C"},
                 {"CC(=C\\c1ccccc1)/c1ccccc1", true, "C c1ccc(cc1)/C=C/c1ccccc1"},
-                {"C/C(=C\\c1ccccc1)c1ccccc1", true, "C c1ccc(cc1)/C=C/c1ccccc1"}};
+                {"C/C(=C\\c1ccccc1)c1ccccc1", true, "C c1ccc(cc1)/C=C/c1ccccc1"},
+                //9-methyl-decalins: the cut methyl group is replaced by an implicit hydrogen atom at the same position,
+                // so that the decalin keeps its relative configuration
+                {"C[C@]12CCCC[C@@H]1CCCC2", true, "C [C@H]12CCCC[C@@H]1CCCC2"},
+                {"C[C@@]12CCCC[C@@H]1CCCC2", true, "C [C@@H]12CCCC[C@@H]1CCCC2"}};
         for (Object[] tmpCase : tmpCases) {
             AlkylStructureFragmenter tmpASF = new AlkylStructureFragmenter();
             tmpASF.setPreserveStereoChemistrySetting((boolean) tmpCase[1]);
             this.assertFragments(tmpASF, this.parse((String) tmpCase[0]), (String) tmpCase[2], true, Arrays.toString(tmpCase));
         }
+        //separated from the ring, the ring bond of the stereocenter is replaced by a pseudo atom at the same position
+        AlkylStructureFragmenter tmpASF = new AlkylStructureFragmenter();
+        tmpASF.setIsolateTertQuatCarbonsSetting(false);
+        tmpASF.setSeparateTertQuatCarbonFromRingSetting(true);
+        this.assertFragments(tmpASF, this.parse("C[C@H](C=CC=C)C1CCCCC1"), "C[C@H](C=CC=C)* C1CCCCC1", true, "separated stereocenter");
+        //the decalins of the two 9-methyl-decalins are diastereomers
+        Assertions.assertNotEquals(this.toSortedUniqueSmiles("[C@H]12CCCC[C@@H]1CCCC2", true), this.toSortedUniqueSmiles("[C@@H]12CCCC[C@@H]1CCCC2", true));
     }
 
     /**
