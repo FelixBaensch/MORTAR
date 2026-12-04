@@ -61,6 +61,9 @@ import java.io.FileNotFoundException;
 import java.io.IOException;
 import java.net.URI;
 import java.net.URISyntaxException;
+import java.nio.file.FileSystemNotFoundException;
+import java.nio.file.Path;
+import java.security.CodeSource;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
@@ -170,28 +173,76 @@ public class AboutViewController {
     }
     //
     /**
-     * Opens the MORTAR tutorial in system default browser.
-     *
-     * @throws SecurityException if URL could not be opened
+     * Opens the local MORTAR tutorial PDF in the system default PDF viewer. If the file cannot be found or opened, an
+     * alert with a link to the online version is shown. The {@link Desktop} API is called in a background thread
+     * because it can block the calling thread; on Linux, calling it on the JavaFX application thread hangs the
+     * application.
      */
     private void openTutorialInDefaultPdfViewer() {
-        //Note: Does not work when started from IDE, only in built version started from JAR
-        try {
-            Desktop.getDesktop().open(new File(this.configuration.getProperty("mortar.tutorial.relativeFilePath")));
-        } catch (IOException | IllegalArgumentException anException) {
-            AboutViewController.LOGGER.log(Level.SEVERE, anException.toString(), anException);
-            Hyperlink tmpLinkToTutorial = new Hyperlink(Message.get("AboutView.tutorialButton.alert.hyperlink.text"));
-            tmpLinkToTutorial.setTooltip(GuiUtil.createTooltip(this.configuration.getProperty("mortar.tutorial.url")));
-            tmpLinkToTutorial.setOnAction(event -> {
-                try {
-                    Desktop.getDesktop().browse(new URI(this.configuration.getProperty("mortar.tutorial.url")));
-                } catch (IOException | URISyntaxException e) {
-                    AboutViewController.LOGGER.log(Level.SEVERE, anException.toString(), anException);
-                    throw new SecurityException("Could not open URI");
+        File tmpTutorialFile = AboutViewController.findTutorialFile(AboutViewController.getCodeSourceDirectory(),
+                this.configuration.getProperty("mortar.tutorial.relativeFilePath"));
+        AboutViewController.runInBackground(() -> {
+            try {
+                if (tmpTutorialFile == null) {
+                    throw new FileNotFoundException("Local tutorial PDF not found next to the application jar.");
                 }
-            });
-            GuiUtil.guiMessageAlertWithHyperlink(Alert.AlertType.ERROR, Message.get("AboutView.tutorialButton.alert.title"),
-                    Message.get("AboutView.tutorialButton.alert.header"), tmpLinkToTutorial );
+                Desktop.getDesktop().open(tmpTutorialFile);
+            } catch (IOException | IllegalArgumentException | UnsupportedOperationException | SecurityException anException) {
+                AboutViewController.LOGGER.log(Level.SEVERE, anException.toString(), anException);
+                Platform.runLater(this::showOnlineTutorialAlert);
+            }
+        }, "MORTAR-OpenTutorial");
+    }
+    //
+    /**
+     * Shows an alert telling the user that the local tutorial could not be opened, with a link to the online version
+     * that is opened in the system default browser.
+     */
+    private void showOnlineTutorialAlert() {
+        String tmpTutorialUrl = this.configuration.getProperty("mortar.tutorial.url");
+        Hyperlink tmpLinkToTutorial = new Hyperlink(Message.get("AboutView.tutorialButton.alert.hyperlink.text"));
+        tmpLinkToTutorial.setTooltip(GuiUtil.createTooltip(tmpTutorialUrl));
+        tmpLinkToTutorial.setOnAction(anActionEvent -> AboutViewController.runInBackground(() -> {
+            try {
+                Desktop.getDesktop().browse(new URI(tmpTutorialUrl));
+            } catch (IOException | URISyntaxException | UnsupportedOperationException | SecurityException anException) {
+                AboutViewController.LOGGER.log(Level.SEVERE, anException.toString(), anException);
+            }
+        }, "MORTAR-OpenOnlineTutorial"));
+        GuiUtil.guiMessageAlertWithHyperlink(Alert.AlertType.ERROR, Message.get("AboutView.tutorialButton.alert.title"),
+                Message.get("AboutView.tutorialButton.alert.header"), tmpLinkToTutorial);
+    }
+    //
+    /**
+     * Runs the given task in a new daemon thread, so that calls to the {@link Desktop} API do not block the JavaFX
+     * application thread.
+     *
+     * @param aTask task to run
+     * @param aThreadName name of the thread
+     */
+    private static void runInBackground(Runnable aTask, String aThreadName) {
+        Thread tmpThread = new Thread(aTask, aThreadName);
+        tmpThread.setDaemon(true);
+        tmpThread.setUncaughtExceptionHandler(LogUtil.getUncaughtExceptionHandler());
+        tmpThread.start();
+    }
+    //
+    /**
+     * Returns the directory holding the jar (or class folder) this class was loaded from, or null if it cannot be
+     * determined.
+     *
+     * @return directory of the running code or null
+     */
+    private static Path getCodeSourceDirectory() {
+        try {
+            CodeSource tmpCodeSource = AboutViewController.class.getProtectionDomain().getCodeSource();
+            if (tmpCodeSource == null) {
+                return null;
+            }
+            return Path.of(tmpCodeSource.getLocation().toURI()).getParent();
+        } catch (URISyntaxException | SecurityException | IllegalArgumentException | FileSystemNotFoundException anException) {
+            AboutViewController.LOGGER.log(Level.WARNING, anException.toString(), anException);
+            return null;
         }
     }
     //
@@ -242,5 +293,29 @@ public class AboutViewController {
             this.toolObservableList.add(tmpTool);
         }
     }
+    //</editor-fold>
+    //
+    //<editor-fold desc="package-private static methods" defaultstate="collapsed">
+    /**
+     * Looks for the tutorial PDF relative to the directory holding the application jar. The jpackage installers
+     * (macOS, Linux) place the tutorial folder next to the jar, the Windows installer and the Gradle distribution
+     * place it next to the lib folder holding the jars, so both the jar directory and its parent are checked.
+     *
+     * @param aJarDirectory directory holding the application jar, may be null
+     * @param aRelativeFilePath path of the tutorial PDF relative to the install folder
+     * @return the existing tutorial file or null if it is in neither location
+     */
+    static File findTutorialFile(Path aJarDirectory, String aRelativeFilePath) {
+        Path tmpDirectory = aJarDirectory;
+        for (int i = 0; i < 2 && tmpDirectory != null; i++) {
+            File tmpCandidate = tmpDirectory.resolve(aRelativeFilePath).toFile();
+            if (tmpCandidate.isFile()) {
+                return tmpCandidate;
+            }
+            tmpDirectory = tmpDirectory.getParent();
+        }
+        return null;
+    }
+    //
     //</editor-fold>
 }
