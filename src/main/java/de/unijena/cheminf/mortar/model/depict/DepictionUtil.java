@@ -621,7 +621,9 @@ public class DepictionUtil {
         //workaround: since CDK 2.14.1, toImg() does not draw the background color (the background rectangle gets a
         // negative height under the y-flip transform of the AWTDrawVisitor and is not filled), so the image stays
         // transparent; therefore, the depiction is drawn onto an opaque white image here
-        //TODO: remove this workaround again (return the toImg() result directly) once the root issue is fixed in CDK
+        //TODO: remove this workaround again (return the toImg() result directly) when updating to the next CDK release
+        // after 2.14.1; the root issue is already fixed upstream by CDK commit 6f487ba388 (2026-11-13), which makes
+        // the depiction classes pass a negative height that the y-flip turns into a positive one
         BufferedImage tmpWhiteBackgroundImage = new BufferedImage(
                 tmpDepiction.getWidth(),
                 tmpDepiction.getHeight(),
