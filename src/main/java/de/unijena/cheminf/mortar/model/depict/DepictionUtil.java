@@ -572,7 +572,7 @@ public class DepictionUtil {
                     tmpBufferedImage.getHeight() - tmpFontMetric.getDescent());
             tmpGraphics2d.dispose();
             return SwingFXUtils.toFXImage(tmpBufferedImage, null);
-        } catch (CDKException anException) {
+        } catch (CDKException | NullPointerException anException) {
             DepictionUtil.LOGGER.log(Level.SEVERE, anException.toString(), anException);
             return DepictionUtil.depictErrorImage(
                     anException.getMessage(),
@@ -621,6 +621,7 @@ public class DepictionUtil {
         //workaround: since CDK 2.14.1, toImg() does not draw the background color (the background rectangle gets a
         // negative height under the y-flip transform of the AWTDrawVisitor and is not filled), so the image stays
         // transparent; therefore, the depiction is drawn onto an opaque white image here
+        //TODO: remove this workaround again (return the toImg() result directly) once the root issue is fixed in CDK
         BufferedImage tmpWhiteBackgroundImage = new BufferedImage(
                 tmpDepiction.getWidth(),
                 tmpDepiction.getHeight(),

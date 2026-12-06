@@ -37,6 +37,7 @@ import java.awt.image.BufferedImage;
 import java.text.DecimalFormat;
 import java.text.DecimalFormatSymbols;
 import java.util.Locale;
+import java.util.function.IntPredicate;
 
 /**
  * Tests for {@link DepictionUtil}.
@@ -188,7 +189,8 @@ class DepictionUtilTest {
     /**
      * Tests that depictions requested with a white background are opaque white in the background and that
      * depictions requested with a transparent background stay transparent. Guards against the CDK 2.14.1 regression
-     * where the background color passed to the depiction generator is not drawn anymore.
+     * where the background color passed to the depiction generator is not drawn anymore. Also checks that the
+     * structure itself is drawn in both cases, so that a blank image does not pass.
      *
      * @throws Exception if the SMILES cannot be parsed or the depiction cannot be generated
      */
@@ -200,10 +202,34 @@ class DepictionUtilTest {
         int tmpWhiteCorner = tmpWhiteImage.getRGB(1, 1);
         Assertions.assertEquals(0xFFFFFFFF, tmpWhiteCorner,
                 "Expected an opaque white background but corner pixel was " + Integer.toHexString(tmpWhiteCorner));
+        Assertions.assertTrue(DepictionUtilTest.containsPixel(tmpWhiteImage, aPixel -> aPixel != 0xFFFFFFFF),
+                "Expected the structure to be drawn on the white background but the image is blank white");
         BufferedImage tmpTransparentImage = DepictionUtil.depictBufferedImage(tmpAtomContainer, 1.0, 250, 200, false, false);
         int tmpTransparentCorner = tmpTransparentImage.getRGB(1, 1);
         Assertions.assertEquals(0, tmpTransparentCorner >>> 24,
                 "Expected a transparent background but corner pixel was " + Integer.toHexString(tmpTransparentCorner));
+        Assertions.assertTrue(DepictionUtilTest.containsPixel(tmpTransparentImage, aPixel -> (aPixel >>> 24) != 0),
+                "Expected the structure to be drawn on the transparent background but the image is fully transparent");
+    }
+    //</editor-fold>
+    //
+    //<editor-fold desc="Private methods">
+    /**
+     * Checks whether the given image contains at least one pixel whose ARGB value matches the given condition.
+     *
+     * @param anImage BufferedImage to scan
+     * @param aCondition IntPredicate on the ARGB value of a pixel, as returned by BufferedImage.getRGB(int, int)
+     * @return true if at least one pixel matches the condition
+     */
+    private static boolean containsPixel(BufferedImage anImage, IntPredicate aCondition) {
+        for (int tmpX = 0; tmpX < anImage.getWidth(); tmpX++) {
+            for (int tmpY = 0; tmpY < anImage.getHeight(); tmpY++) {
+                if (aCondition.test(anImage.getRGB(tmpX, tmpY))) {
+                    return true;
+                }
+            }
+        }
+        return false;
     }
     //</editor-fold>
 }
