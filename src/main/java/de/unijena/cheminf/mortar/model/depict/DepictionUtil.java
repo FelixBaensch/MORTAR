@@ -304,7 +304,7 @@ public class DepictionUtil {
         } catch (CDKException | NullPointerException anException) {
             DepictionUtil.LOGGER.log(Level.SEVERE, anException.toString(), anException);
             return DepictionUtil.depictErrorImage(
-                    anException.getMessage(),
+                    DepictionUtil.getErrorImageMessage(anException),
                     aWidth > 0 ? (int) aWidth : (int) BasicDefinitions.DEFAULT_IMAGE_WIDTH_DEFAULT,
                     aHeight > 0 ? (int) aHeight : (int) BasicDefinitions.DEFAULT_IMAGE_HEIGHT_DEFAULT);
         }
@@ -554,28 +554,33 @@ public class DepictionUtil {
                     tmpMolBufferedImage.getHeight() + BasicDefinitions.DEFAULT_IMAGE_TEXT_LABEL_HEIGHT,
                     anIsBackgroundWhite ? BufferedImage.TYPE_INT_RGB : BufferedImage.TYPE_INT_ARGB);
             Graphics2D tmpGraphics2d = tmpBufferedImage.createGraphics();
-            DepictionUtil.configureGraphics2D(tmpGraphics2d);
-            if (anIsBackgroundWhite) {
-                tmpGraphics2d.setColor(Color.WHITE);
-                tmpGraphics2d.fillRect(0, 0, tmpBufferedImage.getWidth(), tmpBufferedImage.getHeight());
+            try {
+                DepictionUtil.configureGraphics2D(tmpGraphics2d);
+                if (anIsBackgroundWhite) {
+                    //this fill is independent of the CDK background workaround in depictBufferedImage() and must stay
+                    // when that workaround is removed, because it also covers the text label strip below the structure
+                    tmpGraphics2d.setColor(Color.WHITE);
+                    tmpGraphics2d.fillRect(0, 0, tmpBufferedImage.getWidth(), tmpBufferedImage.getHeight());
+                }
+                tmpGraphics2d.drawImage(tmpMolBufferedImage, 0, 0,null);
+                tmpGraphics2d.setColor(Color.BLACK);
+                tmpGraphics2d.setFont(new Font(DepictionUtil.FONT_NAME_FOR_IMAGE_WITH_TEXT,
+                        DepictionUtil.FONT_STYLE_FOR_IMAGE_WITH_TEXT,
+                        DepictionUtil.FONT_SIZE_FOR_IMAGE_WITH_TEXT));
+                FontMetrics tmpFontMetric = tmpGraphics2d.getFontMetrics();
+                int tmpTextWidth = tmpFontMetric.stringWidth(aText);
+                tmpGraphics2d.drawString(
+                        aText,
+                        (tmpBufferedImage.getWidth() / 2) - tmpTextWidth / 2,
+                        tmpBufferedImage.getHeight() - tmpFontMetric.getDescent());
+            } finally {
+                tmpGraphics2d.dispose();
             }
-            tmpGraphics2d.drawImage(tmpMolBufferedImage, 0, 0,null);
-            tmpGraphics2d.setColor(Color.BLACK);
-            tmpGraphics2d.setFont(new Font(DepictionUtil.FONT_NAME_FOR_IMAGE_WITH_TEXT,
-                    DepictionUtil.FONT_STYLE_FOR_IMAGE_WITH_TEXT,
-                    DepictionUtil.FONT_SIZE_FOR_IMAGE_WITH_TEXT));
-            FontMetrics tmpFontMetric = tmpGraphics2d.getFontMetrics();
-            int tmpTextWidth = tmpFontMetric.stringWidth(aText);
-            tmpGraphics2d.drawString(
-                    aText,
-                    (tmpBufferedImage.getWidth() / 2) - tmpTextWidth / 2,
-                    tmpBufferedImage.getHeight() - tmpFontMetric.getDescent());
-            tmpGraphics2d.dispose();
             return SwingFXUtils.toFXImage(tmpBufferedImage, null);
         } catch (CDKException | NullPointerException anException) {
             DepictionUtil.LOGGER.log(Level.SEVERE, anException.toString(), anException);
             return DepictionUtil.depictErrorImage(
-                    anException.getMessage(),
+                    DepictionUtil.getErrorImageMessage(anException),
                     aWidth > 0 ? (int) aWidth : (int) BasicDefinitions.DEFAULT_IMAGE_WIDTH_DEFAULT,
                     aHeight > 0 ? (int) aHeight : (int) BasicDefinitions.DEFAULT_IMAGE_HEIGHT_DEFAULT);
         }
@@ -641,6 +646,22 @@ public class DepictionUtil {
     //</editor-fold>
     //
     //<editor-fold desc="private static methods" defaultstate="collapsed">
+    /**
+     * Returns the message to show in an error image for the given exception caught during depiction. CDK exception
+     * messages are shown as they are; other exceptions (e.g. NullPointerExceptions caused by invalid input) only
+     * get a generic message, because their JVM-generated messages are not meaningful to users. The full exception
+     * is logged by the caller anyway.
+     *
+     * @param anException the exception caught during depiction
+     * @return message for the error image; may be null, which depictErrorImage() replaces with a generic message
+     */
+    private static String getErrorImageMessage(Exception anException) {
+        if (anException instanceof CDKException) {
+            return anException.getMessage();
+        }
+        return "Depiction failed";
+    }
+    //
     /**
      * Configures the given Graphics2D instance according to the MORTAR standard.
      *
