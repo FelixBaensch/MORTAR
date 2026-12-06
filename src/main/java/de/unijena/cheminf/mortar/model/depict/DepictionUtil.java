@@ -582,7 +582,7 @@ public class DepictionUtil {
     }
     //</editor-fold>
     //
-    //<editor-fold desc="private static methods" defaultstate="collapsed">
+    //<editor-fold desc="package-private static methods" defaultstate="collapsed">
     /**
      * Creates and returns a BufferedImage of given IAtomContainer. Package-private to be accessible in tests.
      *
@@ -636,7 +636,9 @@ public class DepictionUtil {
         }
         return tmpWhiteBackgroundImage;
     }
+    //</editor-fold>
     //
+    //<editor-fold desc="private static methods" defaultstate="collapsed">
     /**
      * Configures the given Graphics2D instance according to the MORTAR standard.
      *
