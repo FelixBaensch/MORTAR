@@ -27,9 +27,13 @@ package de.unijena.cheminf.mortar.model.depict;
 
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
+import org.openscience.cdk.interfaces.IAtomContainer;
+import org.openscience.cdk.silent.SilentChemObjectBuilder;
+import org.openscience.cdk.smiles.SmilesParser;
 
 import java.awt.FontMetrics;
 import java.awt.Graphics2D;
+import java.awt.image.BufferedImage;
 import java.text.DecimalFormat;
 import java.text.DecimalFormatSymbols;
 import java.util.Locale;
@@ -179,6 +183,27 @@ class DepictionUtilTest {
                     "fitIntegerDisplayToImageWidth mismatch for width=" + tmpVeryNarrowImage
                             + ", value=" + tmpValue);
         }
+    }
+    //
+    /**
+     * Tests that depictions requested with a white background are opaque white in the background and that
+     * depictions requested with a transparent background stay transparent. Guards against the CDK 2.14.1 regression
+     * where the background color passed to the depiction generator is not drawn anymore.
+     *
+     * @throws Exception if the SMILES cannot be parsed or the depiction cannot be generated
+     */
+    @Test
+    void testDepictBufferedImageBackground() throws Exception {
+        IAtomContainer tmpAtomContainer = new SmilesParser(SilentChemObjectBuilder.getInstance())
+                .parseSmiles("c1ccccc1CC(=O)O");
+        BufferedImage tmpWhiteImage = DepictionUtil.depictBufferedImage(tmpAtomContainer, 1.0, 250, 200, false, true);
+        int tmpWhiteCorner = tmpWhiteImage.getRGB(1, 1);
+        Assertions.assertEquals(0xFFFFFFFF, tmpWhiteCorner,
+                "Expected an opaque white background but corner pixel was " + Integer.toHexString(tmpWhiteCorner));
+        BufferedImage tmpTransparentImage = DepictionUtil.depictBufferedImage(tmpAtomContainer, 1.0, 250, 200, false, false);
+        int tmpTransparentCorner = tmpTransparentImage.getRGB(1, 1);
+        Assertions.assertEquals(0, tmpTransparentCorner >>> 24,
+                "Expected a transparent background but corner pixel was " + Integer.toHexString(tmpTransparentCorner));
     }
     //</editor-fold>
 }

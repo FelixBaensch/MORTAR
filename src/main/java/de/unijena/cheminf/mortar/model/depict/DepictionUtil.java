@@ -584,7 +584,7 @@ public class DepictionUtil {
     //
     //<editor-fold desc="private static methods" defaultstate="collapsed">
     /**
-     * Creates and returns a BufferedImage of given IAtomContainer.
+     * Creates and returns a BufferedImage of given IAtomContainer. Package-private to be accessible in tests.
      *
      * @param anAtomContainer IAtomContainer; the molecule to depict
      * @param aZoom double; the zoom is a scaling factor, specifying a zoom of 2 is double size, 0.5 half size, etc.
@@ -596,7 +596,7 @@ public class DepictionUtil {
      * @return BufferedImage of given IAtomContainer
      * @throws CDKException if a depiction cannot be generated
      */
-    private static BufferedImage depictBufferedImage(
+    static BufferedImage depictBufferedImage(
             IAtomContainer anAtomContainer,
             double aZoom,
             double aWidth,
@@ -614,7 +614,26 @@ public class DepictionUtil {
         if (aFillToFit) {
             tmpGenerator = tmpGenerator.withFillToFit();
         }
-        return tmpGenerator.depict(anAtomContainer).toImg();
+        BufferedImage tmpDepiction = tmpGenerator.depict(anAtomContainer).toImg();
+        if (!isBackgroundWhite) {
+            return tmpDepiction;
+        }
+        //workaround: since CDK 2.14.1, toImg() does not draw the background color (the background rectangle gets a
+        // negative height under the y-flip transform of the AWTDrawVisitor and is not filled), so the image stays
+        // transparent; therefore, the depiction is drawn onto an opaque white image here
+        BufferedImage tmpWhiteBackgroundImage = new BufferedImage(
+                tmpDepiction.getWidth(),
+                tmpDepiction.getHeight(),
+                BufferedImage.TYPE_INT_RGB);
+        Graphics2D tmpGraphics2d = tmpWhiteBackgroundImage.createGraphics();
+        try {
+            tmpGraphics2d.setColor(Color.WHITE);
+            tmpGraphics2d.fillRect(0, 0, tmpWhiteBackgroundImage.getWidth(), tmpWhiteBackgroundImage.getHeight());
+            tmpGraphics2d.drawImage(tmpDepiction, 0, 0, null);
+        } finally {
+            tmpGraphics2d.dispose();
+        }
+        return tmpWhiteBackgroundImage;
     }
     //
     /**
