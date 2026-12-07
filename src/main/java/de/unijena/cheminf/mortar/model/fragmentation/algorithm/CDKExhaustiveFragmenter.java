@@ -81,6 +81,29 @@ import java.util.logging.Logger;
  * Use the splittable bonds limit to exclude large molecules from fragmentation. Molecules with more
  * than {@link CDKExhaustiveFragmenter#MAXIMUM_SPLITTABLE_BONDS} splittable bonds are always filtered, independent of the settings.
  *
+ * <p><strong>Minimum fragment size and explicit hydrogen atoms:</strong> The CDK ExhaustiveFragmenter counts all atoms
+ * of a fragment except pseudo atoms (e.g. R atoms added by the saturation), including explicit hydrogen atoms but not
+ * implicit ones. Since MORTAR converts all explicit hydrogen atoms that can be represented as an implicit hydrogen
+ * count to implicit ones at import, the minimum fragment size practically counts heavy atoms only. Only few explicit
+ * hydrogen atoms are kept, e.g. isotope-labelled hydrogen atoms like deuterium, so that a fragment with fewer heavy
+ * atoms than the minimum fragment size can be included in the results in these rare cases. The same applies to the
+ * check whether the whole molecule is smaller than the minimum fragment size.</p>
+ *
+ * <p><strong>Preserve stereo setting and the global stereochemistry setting:</strong> The CDK ExhaustiveFragmenter
+ * returns every distinct fragment of a molecule only once. If the preserve stereo setting is activated, fragments with
+ * the same constitution but different stereo configurations count as distinct and are all returned; otherwise, they
+ * carry no stereo information and are returned once. MORTAR then generates the unique SMILES codes of the returned
+ * fragments according to the global setting for regarding stereochemistry, independently of this fragmenter's
+ * setting. This has two consequences if the two settings differ:</p>
+ * <ul>
+ *     <li>If stereo information is preserved but the global stereochemistry setting is turned off, stereo variants of
+ *     a fragment that were returned separately are merged into one fragment by MORTAR. Its frequency in the molecule
+ *     then counts every merged stereo variant, while fragments with identical constitution and stereo configuration
+ *     at different positions of the molecule are still only counted once.</li>
+ *     <li>If stereo information is not preserved, the fragments have no stereo information, so the global
+ *     stereochemistry setting has no effect on them.</li>
+ * </ul>
+ *
  * @author Tom Weiß
  * @version 1.0.0.0
  */
@@ -226,6 +249,24 @@ public class CDKExhaustiveFragmenter implements IMoleculeFragmenter {
     //
     //<editor-fold desc="Private final variables">
     /**
+     * SMILES generator for the internal deduplication of fragments in the CDK ExhaustiveFragmenter if stereo
+     * information is not preserved. It does not encode stereochemistry, which is considerably faster than the stereo
+     * encoding generator, and the fragments carry no stereo information anyway. The flavours match
+     * {@link de.unijena.cheminf.mortar.model.util.ChemUtil#createUniqueSmiles(IAtomContainer, boolean)} without stereo.
+     * It is initialised here, so that it is available before the constructor creates the CDK fragmenter instance.
+     */
+    private final SmilesGenerator nonStereoSmilesGenerator = new SmilesGenerator(
+            SmiFlavor.Unique | SmiFlavor.UseAromaticSymbols);
+    /**
+     * SMILES generator for the internal deduplication of fragments in the CDK ExhaustiveFragmenter if stereo
+     * information is preserved. It encodes stereochemistry, so that fragments with the same constitution but
+     * different stereo configurations are not collapsed into one. The flavours match
+     * {@link de.unijena.cheminf.mortar.model.util.ChemUtil#createUniqueSmiles(IAtomContainer, boolean)} with stereo.
+     * It is initialised here, so that it is available before the constructor creates the CDK fragmenter instance.
+     */
+    private final SmilesGenerator stereoSmilesGenerator = new SmilesGenerator(
+            SmiFlavor.Unique | SmiFlavor.UseAromaticSymbols | SmiFlavor.Stereo);
+    /**
      * The boolean setting that allows de/activate the splittable bonds limit.
      */
     private final SimpleBooleanProperty activateSplittableBondsLimitSetting;
@@ -244,13 +285,16 @@ public class CDKExhaustiveFragmenter implements IMoleculeFragmenter {
      */
     private final SimpleIDisplayEnumConstantProperty saturationSetting;
     /**
-     * Whether to try to conserve the stereochemistry information of the molecules to split.
+     * Whether to try to conserve the stereochemistry information of the molecules to split. If activated, stereo
+     * variants of a fragment are distinguished in the fragment deduplication. See the class documentation for how
+     * this setting interacts with the global setting for regarding stereochemistry.
      */
     private final SimpleBooleanProperty preserveStereoSetting;
     /**
-     * The minimum size of the returned fragments. This size represents
-     * all atoms present (which practically means only the heavy atoms in MORTAR),
-     * excluding R atoms that might be added in fragmentation.
+     * The minimum size of the returned fragments. This size represents all atoms present, excluding implicit hydrogen
+     * atoms and R atoms that might be added in fragmentation. Since MORTAR converts explicit hydrogen atoms to implicit
+     * ones at import wherever possible, this practically means only the heavy atoms; in the rare case that explicit
+     * hydrogen atoms are kept, e.g. isotope-labelled ones, they are counted as well (see class documentation).
      */
     private final SimpleIntegerProperty minimumFragmentSizeSetting;
     /**
@@ -265,10 +309,15 @@ public class CDKExhaustiveFragmenter implements IMoleculeFragmenter {
      * Map to store pairs of {@literal <setting name, display name>}.
      */
     private final HashMap<String, String> settingNameDisplayNameMap;
+    //</editor-fold>
+    //
+    //<editor-fold desc="Private variables">
     /**
-     * Instance of ExhaustiveFragmenter class to fragment a molecule.
+     * Instance of ExhaustiveFragmenter class to fragment a molecule. It is replaced whenever the preserve stereo
+     * setting changes, because its SMILES generator for the deduplication of fragments depends on that setting and
+     * cannot be changed after construction.
      */
-    private final ExhaustiveFragmenter cdkEFInstance;
+    private ExhaustiveFragmenter cdkEFInstance;
     //</editor-fold>
     //
     //<editor-fold desc="Constructor">
@@ -284,10 +333,8 @@ public class CDKExhaustiveFragmenter implements IMoleculeFragmenter {
                 BasicDefinitions.DEFAULT_HASH_COLLECTION_LOAD_FACTOR);
         this.settingNameDisplayNameMap = new HashMap<>(tmpInitialCapacityForSettingNameTooltipTextMap,
                 BasicDefinitions.DEFAULT_HASH_COLLECTION_LOAD_FACTOR);
-        // Keep underlying CDK fragmenter in sync with this wrapper's declared defaults and set a SmilesGenerator that
-        // differentiates stereo variants if stereo is preserved (flags match ChemUtil.createUniqueSmiles())
-        this.cdkEFInstance = new ExhaustiveFragmenter(
-                new SmilesGenerator(SmiFlavor.Unique | SmiFlavor.UseAromaticSymbols | SmiFlavor.Stereo),
+        // Keep underlying CDK fragmenter in sync with this wrapper's declared defaults
+        this.cdkEFInstance = this.createCdkFragmenterInstance(
                 CDKExhaustiveFragmenter.DEFAULT_MINIMUM_FRAGMENT_SIZE,
                 CDKExhaustiveFragmenter.DEFAULT_SATURATION.getSaturationValue(),
                 CDKExhaustiveFragmenter.DEFAULT_INCLUSIVE_MAX_TREE_DEPTH,
@@ -385,7 +432,15 @@ public class CDKExhaustiveFragmenter implements IMoleculeFragmenter {
                 CDKExhaustiveFragmenter.DEFAULT_PRESERVE_STEREO_INFO) {
             @Override
             public void set(boolean newValue) {
-                CDKExhaustiveFragmenter.this.cdkEFInstance.setPreserveStereo(newValue);
+                if (newValue != this.get()) {
+                    //the SMILES generator of the CDK fragmenter cannot be exchanged, so a new instance is created with
+                    // the current values of all other settings
+                    CDKExhaustiveFragmenter.this.cdkEFInstance = CDKExhaustiveFragmenter.this.createCdkFragmenterInstance(
+                            CDKExhaustiveFragmenter.this.minimumFragmentSizeSetting.get(),
+                            ((SaturationDisplay) CDKExhaustiveFragmenter.this.saturationSetting.get()).getSaturationValue(),
+                            CDKExhaustiveFragmenter.this.inclusiveMaxTreeDepthSetting.get(),
+                            newValue);
+                }
                 super.set(newValue);
             }
         };
@@ -652,11 +707,8 @@ public class CDKExhaustiveFragmenter implements IMoleculeFragmenter {
         try {
             this.cdkEFInstance.generateFragments(tmpMoleculeClone);
         } catch (Exception anException) {
-            throw new IllegalArgumentException(
-                    "An error occurred during fragmentation: " + anException +
-                    "; Molecule Name: " + aMolecule.getProperty(Importer.MOLECULE_NAME_PROPERTY_KEY),
-                    anException
-            );
+            throw new IllegalArgumentException("An error occurred during fragmentation of molecule "
+                    + aMolecule.getProperty(Importer.MOLECULE_NAME_PROPERTY_KEY), anException);
         }
         return List.of(this.cdkEFInstance.getFragmentsAsContainers());
     }
@@ -707,6 +759,32 @@ public class CDKExhaustiveFragmenter implements IMoleculeFragmenter {
             throw new IllegalArgumentException("The given molecule cannot be preprocessed but should be filtered.");
         }
         return aMolecule.clone();
+    }
+    //</editor-fold>
+    //
+    //<editor-fold desc="Private methods">
+    /**
+     * Creates a CDK ExhaustiveFragmenter instance with the given settings. Its SMILES generator for the internal
+     * deduplication of fragments only encodes stereochemistry if stereo information is preserved, because encoding
+     * stereochemistry slows down the fragmentation considerably and the fragments carry no stereo information
+     * otherwise.
+     *
+     * @param aMinimumFragmentSize minimum fragment size
+     * @param aSaturation saturation of the returned fragments
+     * @param anInclusiveMaxTreeDepth inclusive maximum tree depth
+     * @param isStereoPreserved whether stereo information should be preserved in the fragments
+     * @return a new CDK ExhaustiveFragmenter instance
+     */
+    private ExhaustiveFragmenter createCdkFragmenterInstance(int aMinimumFragmentSize,
+                                                             ExhaustiveFragmenter.Saturation aSaturation,
+                                                             int anInclusiveMaxTreeDepth,
+                                                             boolean isStereoPreserved) {
+        return new ExhaustiveFragmenter(
+                isStereoPreserved ? this.stereoSmilesGenerator : this.nonStereoSmilesGenerator,
+                aMinimumFragmentSize,
+                aSaturation,
+                anInclusiveMaxTreeDepth,
+                isStereoPreserved);
     }
     //</editor-fold>
 }
