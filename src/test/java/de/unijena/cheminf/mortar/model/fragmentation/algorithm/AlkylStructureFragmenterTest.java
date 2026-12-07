@@ -56,8 +56,9 @@ import java.util.Set;
  * <p>
  * Most fragmentation tests are given as tables with the columns: input SMILES, isolation of tertiary/quaternary
  * carbons, separation of tertiary/quaternary carbons from rings, maximum chain length (0 for no dissection of linear
- * chains) and the expected fragments as SMILES separated by spaces. Expected and actual fragments are compared as
- * sorted unique SMILES.
+ * chains) and the expected fragments as SMILES separated by spaces. The unique SMILES codes of the expected and of the
+ * actual fragments are collected in two lists, which are sorted and compared, so that the order of the fragments
+ * does not matter.
  * </p>
  *
  * @author Manuel Schauer
@@ -325,7 +326,7 @@ public class AlkylStructureFragmenterTest {
         SmilesParser tmpParser = new SmilesParser(SilentChemObjectBuilder.getInstance());
         AlkylStructureFragmenter.MoleculeClassification tmpClassification = new AlkylStructureFragmenter().classify(tmpParser.parseSmiles("CC=CC#C"));
         this.assertAtoms(tmpClassification.hasDoubleBond, 1, 2);
-        this.assertAtoms(tmpClassification.hasTripleBond, 3, 4);
+        this.assertAtoms(tmpClassification.hasTripleOrQuadrupleBond, 3, 4);
         this.assertAtoms(tmpClassification.isChainAtom, 0);
     }
 

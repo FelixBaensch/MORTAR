@@ -50,8 +50,9 @@ import java.util.Random;
  * <p>
  * The SMILES strings are concatenated, so a motif is bonded to the following part by its last atom and to the
  * preceding part by its first atom. All motifs are chosen so that every atom keeps a valid valence in any position
- * (first, middle or last part); bracket atoms with fixed hydrogen counts are therefore never at a motif's ends. The molecules are parsed like fragments in a MORTAR pipeline: with kekulization or,
- * if that fails (aromatic remnants), without.
+ * (first, middle or last part); bracket atoms with fixed hydrogen counts are therefore never at a motif's ends.
+ * The molecules are parsed like fragments in a MORTAR pipeline: with kekulization or, if that fails (aromatic
+ * remnants), without.
  * </p>
  *
  * @author Manuel Schauer

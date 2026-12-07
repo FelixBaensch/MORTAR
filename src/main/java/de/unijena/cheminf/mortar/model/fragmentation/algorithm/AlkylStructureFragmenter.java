@@ -74,7 +74,7 @@ import java.util.logging.Logger;
 
 /**
  * Fragmenter for pure hydrocarbon (alkyl) structures, intended as downstream step after other fragmentations, e.g.
- * of the alkane fragments of the {@link ErtlFunctionalGroupsFinderFragmenter}.
+ * of the alkane remnants of the {@link ErtlFunctionalGroupsFinderFragmenter}.
  * <p>
  * The atoms of a molecule are classified into substructures and every bond is either kept or cut according to the
  * following rules; the fragments are the connected parts of the kept bonds. The examples use the default settings
@@ -88,8 +88,9 @@ import java.util.logging.Logger;
  *     its atoms are part of a double bond or are aromatic (double-single-double), or both are part of a triple bond
  *     (triple-single-triple); a double and a triple bond separated by a single bond are not conjugated. Aromatic atoms
  *     are always part of a conjugated system, also if they are remnants of aromatic rings without aromatic bonds or
- *     bond orders (e.g. after the removal of hetero atoms by a previous fragmentation); bonds between aromatic atoms
- *     are never cut and aromatic atoms are neither tertiary/quaternary carbons nor chain atoms. Rings and conjugated
+ *     bond orders (e.g. the Ertl algorithm extracts aromatic hetero atoms as single-atom functional groups, which
+ *     leaves linear, pseudo-aromatic remnants of the ring); bonds between aromatic atoms are never cut and aromatic
+ *     atoms are neither tertiary/quaternary carbons nor chain atoms. Rings and conjugated
  *     systems form the "core" substructures. Examples: {@code C=Cc1ccccc1 -> C=Cc1ccccc1};
  *     {@code C=CC#C -> C=C, C#C}; Ertl remnant {@code cCCC -> c, CCC}.</li>
  *     <li><b>Multiple bonds</b>: double and triple bonds are never cut. A multiple bond attached to a core atom
@@ -129,11 +130,17 @@ import java.util.logging.Logger;
  * are still stereogenic in the fragment.
  * </p>
  * <p>
- * Known limitation (outside of this class): if stereo chemistry is regarded in MORTAR, the unique SMILES codes of the
- * fragments are generated via InChI-based canonicalization ({@link de.unijena.cheminf.mortar.model.util.ChemUtil#createUniqueSmiles(IAtomContainer, boolean)}),
- * which fails for aromatic remnants that cannot be kekulized (e.g. opened aromatic rings in fragments of the Ertl
- * fragmenter). Such fragments get no SMILES code and are therefore skipped by the fragmentation task, although this
- * class returns them correctly.
+ * The result does not depend on a perception of aromaticity: ring bonds are never cut, and the Kekulé structures of
+ * aromatic rings are recognized as conjugated systems by their alternating single and double bonds, so aromatic and
+ * Kekulé input give the same fragments; only their notation follows the input.
+ * </p>
+ * <p>
+ * Known limitation (outside of this class): if stereo chemistry is regarded in MORTAR, the unique SMILES codes of
+ * fragments with stereo elements are generated via InChI-based canonicalization
+ * ({@link de.unijena.cheminf.mortar.model.util.ChemUtil#createUniqueSmiles(IAtomContainer, boolean)}), which fails if
+ * such a fragment also contains an aromatic remnant that cannot be kekulized (e.g. an opened aromatic ring of the Ertl
+ * algorithm next to a stereocenter). Such fragments get no SMILES code and are therefore skipped by the fragmentation
+ * task, although this class returns them correctly; fragments without stereo elements are not affected.
  * </p>
  * <p>
  * Every atom and bond of a generated fragment, except pseudo atoms and their bonds, carries the index of the
@@ -190,6 +197,7 @@ public class AlkylStructureFragmenter implements IMoleculeFragmenter {
     //</editor-fold>
     //
     //<editor-fold desc="Private variables">
+
     //note: settings properties are not commented here to avoid "double comments" with their get methods in javadoc
     private final SimpleIDisplayEnumConstantProperty fragmentSaturationSetting;
 
@@ -300,6 +308,7 @@ public class AlkylStructureFragmenter implements IMoleculeFragmenter {
     //</editor-fold>
     //
     //<editor-fold desc="Public properties get">
+
     @Override
     public List<Property<?>> settingsProperties() {
         return this.settings;
@@ -524,6 +533,7 @@ public class AlkylStructureFragmenter implements IMoleculeFragmenter {
     //</editor-fold>
     //
     //<editor-fold desc="Public methods">
+
     @Override
     public IMoleculeFragmenter copy() {
         AlkylStructureFragmenter tmpCopy = new AlkylStructureFragmenter();
@@ -629,16 +639,18 @@ public class AlkylStructureFragmenter implements IMoleculeFragmenter {
             }
             throw new IllegalArgumentException("The given molecule cannot be fragmented but should be filtered.");
         }
-        IAtomContainer tmpClone = aMolecule.clone();
+        IAtomContainer tmpMolecule = aMolecule.clone();
         //the indices of the given molecule are kept as properties, the hydrogen suppression below changes them
-        for (int i = 0; i < tmpClone.getAtomCount(); i++) {
-            tmpClone.getAtom(i).setProperty(AlkylStructureFragmenter.INTERNAL_ASF_ATOM_INDEX_PROPERTY_KEY, i);
+        for (int i = 0; i < tmpMolecule.getAtomCount(); i++) {
+            tmpMolecule.getAtom(i).setProperty(AlkylStructureFragmenter.INTERNAL_ASF_ATOM_INDEX_PROPERTY_KEY, i);
         }
-        for (int i = 0; i < tmpClone.getBondCount(); i++) {
-            tmpClone.getBond(i).setProperty(AlkylStructureFragmenter.INTERNAL_ASF_BOND_INDEX_PROPERTY_KEY, i);
+        for (int i = 0; i < tmpMolecule.getBondCount(); i++) {
+            tmpMolecule.getBond(i).setProperty(AlkylStructureFragmenter.INTERNAL_ASF_BOND_INDEX_PROPERTY_KEY, i);
         }
-        //explicit hydrogens are made implicit, otherwise they would count as neighbors of tertiary/quaternary carbons
-        IAtomContainer tmpMolecule = AtomContainerManipulator.suppressHydrogens(tmpClone);
+        //explicit hydrogens are made implicit, otherwise they would count as neighbors of tertiary/quaternary carbons;
+        // the same as normalizeHydrogens(..., HydrogenState.Minimal) in the importer, so molecules imported by MORTAR are
+        // not changed, but molecules passed to this class from elsewhere are handled correctly as well
+        AtomContainerManipulator.suppressHydrogens(tmpMolecule);
         this.ensureImplicitHydrogenCounts(tmpMolecule);
         MoleculeClassification tmpClassification = this.classify(tmpMolecule);
         boolean[] tmpIsBondKept = this.determineKeptBonds(tmpMolecule, tmpClassification);
@@ -664,18 +676,18 @@ public class AlkylStructureFragmenter implements IMoleculeFragmenter {
         Cycles.markRingAtomsAndBonds(aMolecule);
         for (int i = 0; i < tmpBondCount; i++) {
             IBond tmpBond = aMolecule.getBond(i);
-            int tmpBegin = aMolecule.indexOf(tmpBond.getBegin());
-            int tmpEnd = aMolecule.indexOf(tmpBond.getEnd());
+            int tmpBeginAtomIndex = aMolecule.indexOf(tmpBond.getBegin());
+            int tmpEndAtomIndex = aMolecule.indexOf(tmpBond.getEnd());
             tmpClassification.isRingBond[i] = tmpBond.isInRing();
             if (this.isAromaticBondWithoutOrder(tmpBond)) {
-                tmpClassification.hasAromaticBondWithoutOrder[tmpBegin] = true;
-                tmpClassification.hasAromaticBondWithoutOrder[tmpEnd] = true;
+                tmpClassification.hasAromaticBondWithoutOrder[tmpBeginAtomIndex] = true;
+                tmpClassification.hasAromaticBondWithoutOrder[tmpEndAtomIndex] = true;
             } else if (tmpBond.getOrder() == IBond.Order.DOUBLE) {
-                tmpClassification.hasDoubleBond[tmpBegin] = true;
-                tmpClassification.hasDoubleBond[tmpEnd] = true;
+                tmpClassification.hasDoubleBond[tmpBeginAtomIndex] = true;
+                tmpClassification.hasDoubleBond[tmpEndAtomIndex] = true;
             } else if (tmpBond.getOrder() == IBond.Order.TRIPLE || tmpBond.getOrder() == IBond.Order.QUADRUPLE) {
-                tmpClassification.hasTripleBond[tmpBegin] = true;
-                tmpClassification.hasTripleBond[tmpEnd] = true;
+                tmpClassification.hasTripleOrQuadrupleBond[tmpBeginAtomIndex] = true;
+                tmpClassification.hasTripleOrQuadrupleBond[tmpEndAtomIndex] = true;
             }
         }
         for (int i = 0; i < tmpAtomCount; i++) {
@@ -688,33 +700,34 @@ public class AlkylStructureFragmenter implements IMoleculeFragmenter {
         //conjugated bonds: aromatic bonds and single bonds between two pi atoms (D-S-D incl. aromatic, T-S-T)
         for (int i = 0; i < tmpBondCount; i++) {
             IBond tmpBond = aMolecule.getBond(i);
-            int tmpBegin = aMolecule.indexOf(tmpBond.getBegin());
-            int tmpEnd = aMolecule.indexOf(tmpBond.getEnd());
+            int tmpBeginAtomIndex = aMolecule.indexOf(tmpBond.getBegin());
+            int tmpEndAtomIndex = aMolecule.indexOf(tmpBond.getEnd());
             boolean tmpIsAromatic = this.isAromaticBondWithoutOrder(tmpBond)
-                    || (tmpClassification.isAromaticAtom[tmpBegin] && tmpClassification.isAromaticAtom[tmpEnd]);
+                    || (tmpClassification.isAromaticAtom[tmpBeginAtomIndex] && tmpClassification.isAromaticAtom[tmpEndAtomIndex]);
             boolean tmpIsConjugatedSingleBond = tmpBond.getOrder() == IBond.Order.SINGLE
-                    && ((this.isDoubleBondOrAromaticAtom(tmpClassification, tmpBegin) && this.isDoubleBondOrAromaticAtom(tmpClassification, tmpEnd))
-                    || (tmpClassification.hasTripleBond[tmpBegin] && tmpClassification.hasTripleBond[tmpEnd]));
+                    && ((this.isDoubleBondOrAromaticAtom(tmpClassification, tmpBeginAtomIndex) && this.isDoubleBondOrAromaticAtom(tmpClassification, tmpEndAtomIndex))
+                    || (tmpClassification.hasTripleOrQuadrupleBond[tmpBeginAtomIndex] && tmpClassification.hasTripleOrQuadrupleBond[tmpEndAtomIndex]));
             if (tmpIsAromatic || tmpIsConjugatedSingleBond) {
                 tmpClassification.isConjugatedBond[i] = true;
-                tmpClassification.isConjugatedAtom[tmpBegin] = true;
-                tmpClassification.isConjugatedAtom[tmpEnd] = true;
+                tmpClassification.isConjugatedAtom[tmpBeginAtomIndex] = true;
+                tmpClassification.isConjugatedAtom[tmpEndAtomIndex] = true;
             }
         }
         //multiple bonds of conjugated atoms are conjugated as well; repeated until nothing changes, so that the result
-        // does not depend on the bond order in the container (e.g. cumulated double bonds of an allene next to a diene)
+        // does not depend on the bond order in the container (e.g. cumulated double bonds of an allene next to a diene);
+        // every repetition marks at least one more bond, so there are at most as many repetitions as bonds
         boolean tmpHasChanged = true;
-        while (tmpHasChanged) {
+        for (int tmpRepetition = 0; tmpHasChanged && tmpRepetition <= tmpBondCount; tmpRepetition++) {
             tmpHasChanged = false;
             for (int i = 0; i < tmpBondCount; i++) {
                 IBond tmpBond = aMolecule.getBond(i);
-                int tmpBegin = aMolecule.indexOf(tmpBond.getBegin());
-                int tmpEnd = aMolecule.indexOf(tmpBond.getEnd());
+                int tmpBeginAtomIndex = aMolecule.indexOf(tmpBond.getBegin());
+                int tmpEndAtomIndex = aMolecule.indexOf(tmpBond.getEnd());
                 if (!tmpClassification.isConjugatedBond[i] && this.isMultipleBond(tmpBond)
-                        && (tmpClassification.isConjugatedAtom[tmpBegin] || tmpClassification.isConjugatedAtom[tmpEnd])) {
+                        && (tmpClassification.isConjugatedAtom[tmpBeginAtomIndex] || tmpClassification.isConjugatedAtom[tmpEndAtomIndex])) {
                     tmpClassification.isConjugatedBond[i] = true;
-                    tmpClassification.isConjugatedAtom[tmpBegin] = true;
-                    tmpClassification.isConjugatedAtom[tmpEnd] = true;
+                    tmpClassification.isConjugatedAtom[tmpBeginAtomIndex] = true;
+                    tmpClassification.isConjugatedAtom[tmpEndAtomIndex] = true;
                     tmpHasChanged = true;
                 }
             }
@@ -733,8 +746,6 @@ public class AlkylStructureFragmenter implements IMoleculeFragmenter {
                 tmpClassification.isQuaternaryCarbon[i] = tmpBondCountOfAtom == 4;
             }
         }
-        boolean tmpIsolate = this.isolateTertQuatCarbonsSetting.get();
-        boolean tmpSeparateFromRing = this.separateTertQuatCarbonFromRingSetting.get();
         for (int i = 0; i < tmpAtomCount; i++) {
             if (!tmpClassification.isTertQuatCarbon(i)) {
                 continue;
@@ -742,13 +753,13 @@ public class AlkylStructureFragmenter implements IMoleculeFragmenter {
             for (IAtom tmpNeighbor : aMolecule.getAtom(i).neighbors()) {
                 tmpClassification.isTertQuatCarbonBondedToRing[i] |= tmpClassification.isRingAtom[aMolecule.indexOf(tmpNeighbor)];
             }
-            boolean tmpIsKeptAtRing = tmpClassification.isTertQuatCarbonBondedToRing[i] && !tmpSeparateFromRing;
-            tmpClassification.isIsolatedTertQuatCarbon[i] = tmpIsolate && !tmpIsKeptAtRing;
+            boolean tmpIsKeptAtRing = tmpClassification.isTertQuatCarbonBondedToRing[i] && !this.separateTertQuatCarbonFromRingSetting.get();
+            tmpClassification.isIsolatedTertQuatCarbon[i] = this.isolateTertQuatCarbonsSetting.get() && !tmpIsKeptAtRing;
         }
         //chain atoms: saturated, non-core, non-tertiary/quaternary atoms
         for (int i = 0; i < tmpAtomCount; i++) {
             tmpClassification.isChainAtom[i] = !tmpClassification.isHydrogen[i] && !tmpClassification.isCoreAtom(i) && !tmpClassification.isTertQuatCarbon(i)
-                    && !tmpClassification.hasDoubleBond[i] && !tmpClassification.hasTripleBond[i]
+                    && !tmpClassification.hasDoubleBond[i] && !tmpClassification.hasTripleOrQuadrupleBond[i]
                     && !tmpClassification.hasAromaticBondWithoutOrder[i];
         }
         //members of non-isolated tertiary/quaternary units: chain atoms bonded to a non-isolated tertiary/quaternary carbon
@@ -778,22 +789,22 @@ public class AlkylStructureFragmenter implements IMoleculeFragmenter {
         boolean[] tmpIsBondKept = new boolean[aMolecule.getBondCount()];
         for (int i = 0; i < aMolecule.getBondCount(); i++) {
             IBond tmpBond = aMolecule.getBond(i);
-            int tmpBegin = aMolecule.indexOf(tmpBond.getBegin());
-            int tmpEnd = aMolecule.indexOf(tmpBond.getEnd());
-            if (aClassification.isHydrogen[tmpBegin] || aClassification.isHydrogen[tmpEnd]) {
+            int tmpBeginAtomIndex = aMolecule.indexOf(tmpBond.getBegin());
+            int tmpEndAtomIndex = aMolecule.indexOf(tmpBond.getEnd());
+            if (aClassification.isHydrogen[tmpBeginAtomIndex] || aClassification.isHydrogen[tmpEndAtomIndex]) {
                 //remaining explicit hydrogens (e.g. isotopes) stay bonded to their atom
                 tmpIsBondKept[i] = true;
             } else if (aClassification.isRingBond[i] || aClassification.isConjugatedBond[i] || this.isMultipleBond(tmpBond)) {
                 //rules 1-3: ring, conjugated (incl. aromatic) and multiple bonds are never cut
                 tmpIsBondKept[i] = true;
-            } else if (aClassification.isTertQuatCarbon(tmpBegin) || aClassification.isTertQuatCarbon(tmpEnd)) {
+            } else if (aClassification.isTertQuatCarbon(tmpBeginAtomIndex) || aClassification.isTertQuatCarbon(tmpEndAtomIndex)) {
                 //rule 4: bonds of tertiary/quaternary carbons
-                tmpIsBondKept[i] = this.isTertQuatBondKept(aClassification, tmpBegin, tmpEnd, tmpSeparateFromRing)
-                        && this.isTertQuatBondKept(aClassification, tmpEnd, tmpBegin, tmpSeparateFromRing);
+                tmpIsBondKept[i] = this.isTertQuatBondKept(aClassification, tmpBeginAtomIndex, tmpEndAtomIndex, tmpSeparateFromRing)
+                        && this.isTertQuatBondKept(aClassification, tmpEndAtomIndex, tmpBeginAtomIndex, tmpSeparateFromRing);
             } else {
                 //rule 6: bonds between chain atoms that are not part of a tertiary/quaternary unit
-                tmpIsBondKept[i] = aClassification.isChainAtom[tmpBegin] && aClassification.isChainAtom[tmpEnd]
-                        && !aClassification.isTertQuatUnitMember[tmpBegin] && !aClassification.isTertQuatUnitMember[tmpEnd];
+                tmpIsBondKept[i] = aClassification.isChainAtom[tmpBeginAtomIndex] && aClassification.isChainAtom[tmpEndAtomIndex]
+                        && !aClassification.isTertQuatUnitMember[tmpBeginAtomIndex] && !aClassification.isTertQuatUnitMember[tmpEndAtomIndex];
             }
         }
         return tmpIsBondKept;
@@ -815,18 +826,18 @@ public class AlkylStructureFragmenter implements IMoleculeFragmenter {
                                        boolean[] anIsBondKeptArray, int aMaxChainLength) {
         int tmpAtomCount = aMolecule.getAtomCount();
         int[] tmpPositionInSegment = new int[tmpAtomCount];
-        for (int tmpEnd = 0; tmpEnd < tmpAtomCount; tmpEnd++) {
+        for (int tmpChainEnd = 0; tmpChainEnd < tmpAtomCount; tmpChainEnd++) {
             //chain ends are chain atoms with at most one kept bond to another chain atom
-            if (!aClassification.isChainAtom[tmpEnd] || aClassification.isTertQuatUnitMember[tmpEnd] || tmpPositionInSegment[tmpEnd] != 0
-                    || this.getKeptChainBonds(aMolecule, aClassification, anIsBondKeptArray, tmpEnd).size() > 1) {
+            if (!aClassification.isChainAtom[tmpChainEnd] || aClassification.isTertQuatUnitMember[tmpChainEnd] || tmpPositionInSegment[tmpChainEnd] != 0
+                    || this.getKeptChainBonds(aMolecule, aClassification, anIsBondKeptArray, tmpChainEnd).size() > 1) {
                 continue;
             }
-            int tmpOtherEnd = this.walkChain(aMolecule, aClassification, anIsBondKeptArray, tmpEnd, tmpPositionInSegment, Integer.MAX_VALUE);
+            int tmpOtherChainEnd = this.walkChain(aMolecule, aClassification, anIsBondKeptArray, tmpChainEnd, tmpPositionInSegment, Integer.MAX_VALUE);
             //the walk only located the other end, it is reset and repeated from the chosen start
-            this.resetChainPositions(aMolecule, aClassification, anIsBondKeptArray, tmpEnd, tmpPositionInSegment);
-            int tmpStart = this.isBondedToRestOfMolecule(aMolecule, aClassification, anIsBondKeptArray, tmpOtherEnd)
-                    && !this.isBondedToRestOfMolecule(aMolecule, aClassification, anIsBondKeptArray, tmpEnd) ? tmpOtherEnd : tmpEnd;
-            this.walkChain(aMolecule, aClassification, anIsBondKeptArray, tmpStart, tmpPositionInSegment, aMaxChainLength);
+            this.resetChainPositions(aMolecule, aClassification, anIsBondKeptArray, tmpChainEnd, tmpPositionInSegment);
+            int tmpChainStart = this.isBondedToRestOfMolecule(aMolecule, aClassification, anIsBondKeptArray, tmpOtherChainEnd)
+                    && !this.isBondedToRestOfMolecule(aMolecule, aClassification, anIsBondKeptArray, tmpChainEnd) ? tmpOtherChainEnd : tmpChainEnd;
+            this.walkChain(aMolecule, aClassification, anIsBondKeptArray, tmpChainStart, tmpPositionInSegment, aMaxChainLength);
         }
     }
 
@@ -844,16 +855,16 @@ public class AlkylStructureFragmenter implements IMoleculeFragmenter {
                                                   boolean[] anIsBondKeptArray) {
         int tmpAtomCount = aMolecule.getAtomCount();
         //connected parts of the kept bonds (union-find)
-        int[] tmpParent = new int[tmpAtomCount];
+        int[] tmpParentAtomIndices = new int[tmpAtomCount];
         for (int i = 0; i < tmpAtomCount; i++) {
-            tmpParent[i] = i;
+            tmpParentAtomIndices[i] = i;
         }
         for (int i = 0; i < aMolecule.getBondCount(); i++) {
             if (anIsBondKeptArray[i]) {
                 IBond tmpBond = aMolecule.getBond(i);
-                int tmpBeginRoot = this.findRoot(tmpParent, aMolecule.indexOf(tmpBond.getBegin()));
-                int tmpEndRoot = this.findRoot(tmpParent, aMolecule.indexOf(tmpBond.getEnd()));
-                tmpParent[Math.max(tmpBeginRoot, tmpEndRoot)] = Math.min(tmpBeginRoot, tmpEndRoot);
+                int tmpBeginRoot = this.findRoot(tmpParentAtomIndices, aMolecule.indexOf(tmpBond.getBegin()));
+                int tmpEndRoot = this.findRoot(tmpParentAtomIndices, aMolecule.indexOf(tmpBond.getEnd()));
+                tmpParentAtomIndices[Math.max(tmpBeginRoot, tmpEndRoot)] = Math.min(tmpBeginRoot, tmpEndRoot);
             }
         }
         boolean tmpSaturate = this.fragmentSaturationSetting.get().equals(IMoleculeFragmenter.FragmentSaturationOption.HYDROGEN_SATURATION);
@@ -861,7 +872,7 @@ public class AlkylStructureFragmenter implements IMoleculeFragmenter {
         List<IAtomContainer> tmpFragments = new ArrayList<>();
         IAtom[] tmpAtomCopies = new IAtom[tmpAtomCount];
         for (int i = 0; i < tmpAtomCount; i++) {
-            IAtomContainer tmpFragment = tmpFragmentByRoot.computeIfAbsent(this.findRoot(tmpParent, i), aRoot -> {
+            IAtomContainer tmpFragment = tmpFragmentByRoot.computeIfAbsent(this.findRoot(tmpParentAtomIndices, i), aRoot -> {
                 IAtomContainer tmpNewFragment = this.builder.newAtomContainer();
                 tmpFragments.add(tmpNewFragment);
                 return tmpNewFragment;
@@ -875,11 +886,11 @@ public class AlkylStructureFragmenter implements IMoleculeFragmenter {
         int[] tmpCutBondOrderSum = new int[tmpAtomCount];
         for (int i = 0; i < aMolecule.getBondCount(); i++) {
             IBond tmpBond = aMolecule.getBond(i);
-            int tmpBegin = aMolecule.indexOf(tmpBond.getBegin());
-            int tmpEnd = aMolecule.indexOf(tmpBond.getEnd());
+            int tmpBeginAtomIndex = aMolecule.indexOf(tmpBond.getBegin());
+            int tmpEndAtomIndex = aMolecule.indexOf(tmpBond.getEnd());
             if (anIsBondKeptArray[i]) {
-                IAtomContainer tmpFragment = tmpFragmentByRoot.get(this.findRoot(tmpParent, tmpBegin));
-                IBond tmpBondCopy = this.builder.newInstance(IBond.class, tmpAtomCopies[tmpBegin], tmpAtomCopies[tmpEnd],
+                IAtomContainer tmpFragment = tmpFragmentByRoot.get(this.findRoot(tmpParentAtomIndices, tmpBeginAtomIndex));
+                IBond tmpBondCopy = this.builder.newInstance(IBond.class, tmpAtomCopies[tmpBeginAtomIndex], tmpAtomCopies[tmpEndAtomIndex],
                         tmpBond.getOrder() == null ? IBond.Order.UNSET : tmpBond.getOrder());
                 tmpBondCopy.setIsAromatic(tmpBond.isAromatic());
                 tmpBondCopy.setProperty(AlkylStructureFragmenter.INTERNAL_ASF_BOND_INDEX_PROPERTY_KEY,
@@ -889,15 +900,15 @@ public class AlkylStructureFragmenter implements IMoleculeFragmenter {
                 continue;
             }
             //rule 5: cut bonds of tertiary/quaternary carbons are replaced by pseudo atoms, all others by hydrogens
-            for (int tmpAtomIndex : new int[]{tmpBegin, tmpEnd}) {
+            for (int tmpAtomIndex : new int[]{tmpBeginAtomIndex, tmpEndAtomIndex}) {
                 if (aClassification.isTertQuatCarbon(tmpAtomIndex)) {
-                    IAtomContainer tmpFragment = tmpFragmentByRoot.get(this.findRoot(tmpParent, tmpAtomIndex));
+                    IAtomContainer tmpFragment = tmpFragmentByRoot.get(this.findRoot(tmpParentAtomIndices, tmpAtomIndex));
                     IPseudoAtom tmpPseudoAtom = this.builder.newInstance(IPseudoAtom.class);
                     tmpPseudoAtom.setImplicitHydrogenCount(0);
                     tmpFragment.addAtom(tmpPseudoAtom);
                     IAtom tmpPseudoAtomCopy = tmpFragment.getAtom(tmpFragment.getAtomCount() - 1);
                     tmpFragment.addBond(this.builder.newInstance(IBond.class, tmpAtomCopies[tmpAtomIndex], tmpPseudoAtomCopy, IBond.Order.SINGLE));
-                    tmpPseudoAtomCopies[2 * i + (tmpAtomIndex == tmpBegin ? 0 : 1)] = tmpPseudoAtomCopy;
+                    tmpPseudoAtomCopies[2 * i + (tmpAtomIndex == tmpBeginAtomIndex ? 0 : 1)] = tmpPseudoAtomCopy;
                 } else {
                     tmpCutBondOrderSum[tmpAtomIndex] += tmpBond.getOrder() == null || tmpBond.getOrder() == IBond.Order.UNSET
                             ? 1 : tmpBond.getOrder().numeric();
@@ -1391,7 +1402,7 @@ public class AlkylStructureFragmenter implements IMoleculeFragmenter {
      * @return true if the atom is a double bond or aromatic atom
      */
     private boolean isDoubleBondOrAromaticAtom(MoleculeClassification aClassification, int anAtomIndex) {
-        return (aClassification.hasDoubleBond[anAtomIndex] && !aClassification.hasTripleBond[anAtomIndex])
+        return (aClassification.hasDoubleBond[anAtomIndex] && !aClassification.hasTripleOrQuadrupleBond[anAtomIndex])
                 || aClassification.isAromaticAtom[anAtomIndex] || aClassification.hasAromaticBondWithoutOrder[anAtomIndex];
     }
 
@@ -1449,7 +1460,7 @@ public class AlkylStructureFragmenter implements IMoleculeFragmenter {
         /**
          * Atoms of triple (or quadruple) bonds.
          */
-        final boolean[] hasTripleBond;
+        final boolean[] hasTripleOrQuadrupleBond;
         /**
          * Atoms of aromatic bonds without bond order.
          */
@@ -1493,7 +1504,7 @@ public class AlkylStructureFragmenter implements IMoleculeFragmenter {
             this.isConjugatedAtom = new boolean[anAtomCount];
             this.isConjugatedBond = new boolean[aBondCount];
             this.hasDoubleBond = new boolean[anAtomCount];
-            this.hasTripleBond = new boolean[anAtomCount];
+            this.hasTripleOrQuadrupleBond = new boolean[anAtomCount];
             this.hasAromaticBondWithoutOrder = new boolean[anAtomCount];
             this.isTertiaryCarbon = new boolean[anAtomCount];
             this.isQuaternaryCarbon = new boolean[anAtomCount];
