@@ -472,7 +472,7 @@ public class OverviewViewController implements IViewToolController {
         this.overviewView.addBottomLeftHBoxToMainGridPane();
         this.overviewView.addBottomRightHBoxToMainGridPane();
         //
-        this.structureContextMenu = this.generateContextMenuWithListeners(false);
+        this.structureContextMenu = this.generateContextMenuWithListeners();
         //
         this.addListeners();
         //
@@ -1222,11 +1222,9 @@ public class OverviewViewController implements IViewToolController {
      * without the option of opening an enlarged structure view. The actions are dependent on the currently cached
      * MoleculeDataModel instance.
      *
-     * @param aForEnlargedStructureView Boolean value for whether the context menu gets generated for the use in the
-     *                                  enlarged structure view
      * @return ContextMenu for view components
      */
-    private ContextMenu generateContextMenuWithListeners(boolean aForEnlargedStructureView) {
+    private ContextMenu generateContextMenuWithListeners() {
         //context menu
         ContextMenu tmpContextMenu = new ContextMenu();
         //copyImageMenuItem
@@ -1291,46 +1289,43 @@ public class OverviewViewController implements IViewToolController {
                 tmpCopySmilesMenuItem,
                 tmpCopyNameMenuItem
         );
-        //add MenuItems that are only needed for overview view items
-        if (!aForEnlargedStructureView) {
-            //enlargedStructureViewMenuItem
-            MenuItem tmpEnlargedStructureViewMenuItem = new MenuItem(Message.get("OverviewView.contextMenu.enlargedStructureViewMenuItem"));
-            tmpEnlargedStructureViewMenuItem.setOnAction((ActionEvent anActionEvent) -> {
-                if (this.cachedIndexOfStructureInMoleculeDataModelList >= 0) {
-                    Platform.runLater(() ->
-                            GuiUtil.showEnlargedStructureView(
-                                    this.moleculeDataModelList.get(this.cachedIndexOfStructureInMoleculeDataModelList),
-                                    this.overviewViewStage
-                            )
-                    );
-                }
-            });
-            //showInMainView
-            MenuItem tmpShowInMainViewMenuItem = new MenuItem();
-            switch (this.dataSource) {
-                case MOLECULES_TAB -> tmpShowInMainViewMenuItem.setText(Message
-                        .get("OverviewView.contextMenu.showInMainViewMenuItem.molecules"));
-                case FRAGMENTS_TAB -> tmpShowInMainViewMenuItem.setText(Message
-                        .get("OverviewView.contextMenu.showInMainViewMenuItem.fragments"));
-                default -> tmpShowInMainViewMenuItem.setText(Message
-                        .get("OverviewView.contextMenu.showInMainViewMenuItem.default"));
+        //enlargedStructureViewMenuItem
+        MenuItem tmpEnlargedStructureViewMenuItem = new MenuItem(Message.get("OverviewView.contextMenu.enlargedStructureViewMenuItem"));
+        tmpEnlargedStructureViewMenuItem.setOnAction((ActionEvent anActionEvent) -> {
+            if (this.cachedIndexOfStructureInMoleculeDataModelList >= 0) {
+                Platform.runLater(() ->
+                        GuiUtil.showEnlargedStructureView(
+                                this.moleculeDataModelList.get(this.cachedIndexOfStructureInMoleculeDataModelList),
+                                this.overviewViewStage
+                        )
+                );
             }
-            if (this.withShowInMainViewOption) {
-                tmpShowInMainViewMenuItem.setOnAction((ActionEvent anActionEvent) -> {
-                    //the MoleculeDataModelList-index of the structure has already been cached
-                    this.returnToStructureEventOccurred = true;
-                    this.closeOverviewViewEvent();
-                });
-            } else {
-                tmpShowInMainViewMenuItem.setDisable(true);
-            }
-            //add view-dependent MenuItems
-            tmpContextMenu.getItems().addAll(
-                    new SeparatorMenuItem(),
-                    tmpEnlargedStructureViewMenuItem,
-                    tmpShowInMainViewMenuItem
-            );
+        });
+        //showInMainView
+        MenuItem tmpShowInMainViewMenuItem = new MenuItem();
+        switch (this.dataSource) {
+            case MOLECULES_TAB -> tmpShowInMainViewMenuItem.setText(Message
+                    .get("OverviewView.contextMenu.showInMainViewMenuItem.molecules"));
+            case FRAGMENTS_TAB -> tmpShowInMainViewMenuItem.setText(Message
+                    .get("OverviewView.contextMenu.showInMainViewMenuItem.fragments"));
+            default -> tmpShowInMainViewMenuItem.setText(Message
+                    .get("OverviewView.contextMenu.showInMainViewMenuItem.default"));
         }
+        if (this.withShowInMainViewOption) {
+            tmpShowInMainViewMenuItem.setOnAction((ActionEvent anActionEvent) -> {
+                //the MoleculeDataModelList-index of the structure has already been cached
+                this.returnToStructureEventOccurred = true;
+                this.closeOverviewViewEvent();
+            });
+        } else {
+            tmpShowInMainViewMenuItem.setDisable(true);
+        }
+        //add view-dependent MenuItems
+        tmpContextMenu.getItems().addAll(
+                new SeparatorMenuItem(),
+                tmpEnlargedStructureViewMenuItem,
+                tmpShowInMainViewMenuItem
+        );
         return tmpContextMenu;
     }
     //

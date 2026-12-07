@@ -185,7 +185,7 @@ public class FragmentationTask implements Callable<FragmentationTaskResult> {
                         continue;
                     }
                     if (!tmpNewFragmentsOfMolMap.containsKey(tmpSmiles)) {
-                        String tmpFragmentName = tmpFragment.getTitle() != null ? tmpFragment.getTitle() : "[no fragment name available]";
+                        String tmpFragmentName = tmpFragment.getTitle();
                         tmpNewFragmentsOfMolMap.put(tmpSmiles, new FragmentDataModel(tmpSmiles, tmpFragmentName, tmpFragment.getProperties()));
                     }
                     tmpFragmentFrequenciesOfMoleculeMap.merge(tmpSmiles, 1, Integer::sum);

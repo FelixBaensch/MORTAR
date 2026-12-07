@@ -40,8 +40,8 @@ import javafx.scene.Node;
 import javafx.scene.control.ContextMenu;
 import javafx.scene.control.MenuItem;
 import javafx.scene.control.SeparatorMenuItem;
+import javafx.scene.control.TableCell;
 import javafx.scene.control.TableColumn;
-import javafx.scene.control.TablePosition;
 import javafx.scene.control.TableView;
 import javafx.scene.control.cell.PropertyValueFactory;
 import javafx.scene.control.cell.TextFieldTableCell;
@@ -221,16 +221,15 @@ public class ItemizationDataTableView extends TableView implements IDataTableVie
     private void showContextMenuForFocusedCell(ContextMenuEvent aContextMenuEvent) {
         aContextMenuEvent.consume();
         this.contextMenu.hide();
-        TablePosition<?, ?> tmpFocusedCell = this.getFocusModel().getFocusedCell();
-        if (tmpFocusedCell == null || tmpFocusedCell.getTableColumn() == null
-                || tmpFocusedCell.getRow() < 0 || tmpFocusedCell.getRow() >= this.getItems().size()) {
+        TableCell tmpClickedCell = GuiUtil.getClickedTableCell(aContextMenuEvent);
+        if (tmpClickedCell == null) {
             return;
         }
         if (!(this.getScene() != null && this.getScene().getWindow() instanceof Stage tmpOwnerStage)) {
             return;
         }
-        MoleculeDataModel tmpMolecule = (MoleculeDataModel) this.getItems().get(tmpFocusedCell.getRow());
-        TableColumn<?, ?> tmpColumn = tmpFocusedCell.getTableColumn();
+        MoleculeDataModel tmpMolecule = (MoleculeDataModel) this.getItems().get(tmpClickedCell.getIndex());
+        TableColumn tmpColumn = tmpClickedCell.getTableColumn();
         List<MenuItem> tmpMenuItems = new ArrayList<>();
         if (tmpColumn == this.nameColumn) {
             tmpMenuItems.add(this.copyMenuItem);

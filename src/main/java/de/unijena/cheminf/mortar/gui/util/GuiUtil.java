@@ -34,11 +34,11 @@ import de.unijena.cheminf.mortar.message.Message;
 import de.unijena.cheminf.mortar.model.data.FragmentDataModel;
 import de.unijena.cheminf.mortar.model.data.MoleculeDataModel;
 import de.unijena.cheminf.mortar.model.depict.DepictionUtil;
-import de.unijena.cheminf.mortar.model.io.Importer;
-import de.unijena.cheminf.mortar.model.util.ChemUtil;
 import de.unijena.cheminf.mortar.model.util.CollectionUtil;
 
+import javafx.application.Platform;
 import javafx.beans.value.ChangeListener;
+import javafx.scene.Node;
 import javafx.scene.Scene;
 import javafx.scene.control.Alert;
 import javafx.scene.control.Button;
@@ -51,6 +51,7 @@ import javafx.scene.control.MenuItem;
 import javafx.scene.control.Pagination;
 import javafx.scene.control.SeparatorMenuItem;
 import javafx.scene.control.SortEvent;
+import javafx.scene.control.TableCell;
 import javafx.scene.control.TableColumn;
 import javafx.scene.control.TablePosition;
 import javafx.scene.control.TableView;
@@ -62,6 +63,7 @@ import javafx.scene.image.Image;
 import javafx.scene.image.ImageView;
 import javafx.scene.input.Clipboard;
 import javafx.scene.input.ClipboardContent;
+import javafx.scene.input.ContextMenuEvent;
 import javafx.scene.layout.GridPane;
 import javafx.scene.layout.Pane;
 import javafx.scene.layout.Priority;
@@ -78,6 +80,7 @@ import org.openscience.cdk.interfaces.IAtomContainer;
 import java.io.IOException;
 import java.io.PrintWriter;
 import java.io.StringWriter;
+import java.net.URL;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -546,6 +549,7 @@ public class GuiUtil {
             }
         }
     }
+    //
     /**
      * Copies the given molecule structure image to the system clipboard.
      *
@@ -555,17 +559,23 @@ public class GuiUtil {
         if (anAtomContainer == null) {
             return;
         }
-            Image tmpStructureImage = DepictionUtil.depictImage(anAtomContainer,
-                    1.0,
-                    GuiDefinitions.GUI_COPY_IMAGE_IMAGE_WIDTH,
-                    GuiDefinitions.GUI_COPY_IMAGE_IMAGE_HEIGHT,
-                    true,
-                    true);
-            ClipboardContent tmpContent = new ClipboardContent();
-            tmpContent.putImage(tmpStructureImage);
-            Clipboard.getSystemClipboard().setContent(tmpContent);
-        }
-
+        Image tmpStructureImage = DepictionUtil.depictImage(anAtomContainer,
+                1.0,
+                GuiDefinitions.GUI_COPY_IMAGE_IMAGE_WIDTH,
+                GuiDefinitions.GUI_COPY_IMAGE_IMAGE_HEIGHT,
+                true,
+                true);
+        ClipboardContent tmpContent = new ClipboardContent();
+        tmpContent.putImage(tmpStructureImage);
+        Clipboard.getSystemClipboard().setContent(tmpContent);
+    }
+    //
+    /**
+     * Copies the structure image of the given molecule to the system clipboard. If the structure cannot be depicted,
+     * an error image is copied instead.
+     *
+     * @param aMoleculeDataModel molecule whose structure should be copied
+     */
     public static void copyMoleculeStructureImageToClipboard(MoleculeDataModel aMoleculeDataModel) {
         if (aMoleculeDataModel == null) {
             return;
@@ -599,17 +609,24 @@ public class GuiUtil {
     }
     //
     /**
-     * Copies the given SMILES string to the system clipboard. Does nothing if the string is null or empty.
+     * Returns the right-clicked non-empty table cell, or null if the click was not on one.
      *
-     * @param aSmiles SMILES string that should be copied
+     * @param aContextMenuEvent the context menu request event
+     * @return the clicked table cell or null
      */
-    public static void copySmilesToClipboard(String aSmiles) {
-        if (aSmiles == null || aSmiles.isEmpty()) {
-            return;
+    public static TableCell getClickedTableCell(ContextMenuEvent aContextMenuEvent) {
+        Node tmpNode = aContextMenuEvent.getPickResult().getIntersectedNode();
+        while (tmpNode != null && !(tmpNode instanceof TableCell)) {
+            tmpNode = tmpNode.getParent();
         }
-        ClipboardContent tmpContent = new ClipboardContent();
-        tmpContent.putString(aSmiles);
-        Clipboard.getSystemClipboard().setContent(tmpContent);
+        if (tmpNode == null) {
+            return null;
+        }
+        TableCell tmpCell = (TableCell) tmpNode;
+        if (tmpCell.isEmpty()) {
+            return null;
+        }
+        return tmpCell;
     }
     //
     /**
@@ -619,7 +636,7 @@ public class GuiUtil {
      */
     public static MenuItem createCopyMenuItem() {
         MenuItem tmpCopyMenuItem = new MenuItem(Message.get("TableView.contextMenu.copyMenuItem"));
-        tmpCopyMenuItem.setGraphic(new ImageView(new Image(GuiUtil.getCopyIconURL())));
+        tmpCopyMenuItem.setGraphic(GuiUtil.createCopyIconImageView());
         return tmpCopyMenuItem;
     }
     //
@@ -636,15 +653,15 @@ public class GuiUtil {
         Objects.requireNonNull(anOwnerStage);
         //copyImageMenuItem
         MenuItem tmpCopyImageMenuItem = new MenuItem(Message.get("TableView.contextMenu.copyImageMenuItem"));
-        tmpCopyImageMenuItem.setGraphic(new ImageView(new Image(GuiUtil.getCopyIconURL())));
+        tmpCopyImageMenuItem.setGraphic(GuiUtil.createCopyIconImageView());
         tmpCopyImageMenuItem.setOnAction(anActionEvent -> GuiUtil.copyMoleculeStructureImageToClipboard(aMoleculeDataModel));
         //copySmilesMenuItem
         MenuItem tmpCopySmilesMenuItem = new MenuItem(Message.get("TableView.contextMenu.copySmilesMenuItem"));
-        tmpCopySmilesMenuItem.setGraphic(new ImageView(new Image(GuiUtil.getCopyIconURL())));
+        tmpCopySmilesMenuItem.setGraphic(GuiUtil.createCopyIconImageView());
         tmpCopySmilesMenuItem.setOnAction(anActionEvent -> GuiUtil.copyMoleculeSmilesToClipboard(aMoleculeDataModel));
         //copyNameMenuItem
         MenuItem tmpCopyNameMenuItem = new MenuItem(Message.get("TableView.contextMenu.copyNameMenuItem"));
-        tmpCopyNameMenuItem.setGraphic(new ImageView(new Image(GuiUtil.getCopyIconURL())));
+        tmpCopyNameMenuItem.setGraphic(GuiUtil.createCopyIconImageView());
         tmpCopyNameMenuItem.setOnAction(anActionEvent -> GuiUtil.copyMoleculeNameToClipboard(aMoleculeDataModel));
         //enlargedStructureViewMenuItem
         MenuItem tmpEnlargedStructureViewMenuItem = new MenuItem(Message.get("TableView.contextMenu.enlargedStructureViewMenuItem"));
@@ -652,38 +669,17 @@ public class GuiUtil {
         return List.of(tmpCopyImageMenuItem, tmpCopySmilesMenuItem, tmpCopyNameMenuItem,
                 new SeparatorMenuItem(), tmpEnlargedStructureViewMenuItem);
     }
-    //
     /**
-     * Returns the URL of the copy icon as external form.
+     * Returns an image view of the copy icon, or null if the icon could not be loaded.
      *
-     * @return URL string of the copy icon
+     * @return image view of the copy icon or null
      */
-    private static String getCopyIconURL() {
-        return GuiUtil.class.getClassLoader().getResource(
-                GuiUtil.CONFIGURATION.getProperty("mortar.imagesFolder")
-                        + GuiUtil.CONFIGURATION.getProperty("mortar.icon.copy.name")).toExternalForm();
-    }
-    //
-    /**
-     * Copies the unique SMILES of the given atom container to the system clipboard. Does nothing if the atom container
-     * is null or no SMILES could be created.
-     *
-     * @param anAtomContainer atom container whose SMILES should be copied
-     * @param isStereoChemEncoded whether stereochemistry should be encoded in the SMILES
-     * @param isAromaticityEncoded whether aromaticity should be encoded in the SMILES
-     */
-    public static void copyMoleculeSmilesToClipboard(IAtomContainer anAtomContainer, boolean isStereoChemEncoded, boolean isAromaticityEncoded) {
-        if (anAtomContainer == null) {
-            return;
+    private static ImageView createCopyIconImageView() {
+        URL tmpIconURL = GuiUtil.class.getClassLoader().getResource(GuiUtil.CONFIGURATION.getProperty("mortar.imagesFolder") + GuiUtil.CONFIGURATION.getProperty("mortar.icon.copy.name"));
+        if (tmpIconURL == null) {GuiUtil.LOGGER.log(Level.WARNING, "Copy icon could not be loaded.");
+            return null;
         }
-        String tmpSmiles = ChemUtil.createUniqueSmiles(anAtomContainer, isStereoChemEncoded, isAromaticityEncoded);
-        if (tmpSmiles == null) {
-            GuiUtil.LOGGER.log(Level.WARNING, "SMILES could not be created for the given atom container.");
-            return;
-        }
-        ClipboardContent tmpContent = new ClipboardContent();
-        tmpContent.putString(tmpSmiles);
-        Clipboard.getSystemClipboard().setContent(tmpContent);
+        return new ImageView(new Image(tmpIconURL.toExternalForm()));
     }
     /**
      * Copies the name of the given molecule to the system clipboard.
@@ -696,25 +692,6 @@ public class GuiUtil {
         }
         ClipboardContent tmpContent = new ClipboardContent();
         tmpContent.putString(aMoleculeDataModel.getName());
-        Clipboard.getSystemClipboard().setContent(tmpContent);
-    }
-    //
-    /**
-     * Copies the name of the given atom container to the system clipboard. The name is read from the atom container
-     * property Importer.MOLECULE_NAME_PROPERTY_KEY. Does nothing if the atom container is null or has no name.
-     *
-     * @param anAtomContainer atom container whose name should be copied
-     */
-    public static void copyMoleculeNameToClipboard(IAtomContainer anAtomContainer) {
-        if (anAtomContainer == null) {
-            return;
-        }
-        String tmpName = (String) anAtomContainer.getProperty(Importer.MOLECULE_NAME_PROPERTY_KEY);
-        if (tmpName == null) {
-            return;
-        }
-        ClipboardContent tmpContent = new ClipboardContent();
-        tmpContent.putString(tmpName);
         Clipboard.getSystemClipboard().setContent(tmpContent);
     }
     //
@@ -834,9 +811,7 @@ public class GuiUtil {
                         GuiDefinitions.ENLARGED_STRUCTURE_VIEW_INNER_SHADOW_WIDTH / 2 + ", 0, 0, " +
                         GuiDefinitions.ENLARGED_STRUCTURE_VIEW_INNER_SHADOW_WIDTH / 8 + ")"
         );
-        Scene tmpScene = new Scene(tmpEnlargedStructureViewStackPane,
-                GuiDefinitions.ENLARGED_STRUCTURE_VIEW_SCENE_INITIAL_WIDTH,
-                GuiDefinitions.ENLARGED_STRUCTURE_VIEW_SCENE_INITIAL_HEIGHT);
+        Scene tmpScene = new Scene(tmpEnlargedStructureViewStackPane, GuiDefinitions.ENLARGED_STRUCTURE_VIEW_SCENE_INITIAL_WIDTH, GuiDefinitions.ENLARGED_STRUCTURE_VIEW_SCENE_INITIAL_HEIGHT);
         tmpEnlargedStructureViewStage.setScene(tmpScene);
         tmpEnlargedStructureViewStage.initModality(Modality.WINDOW_MODAL);
         tmpEnlargedStructureViewStage.initOwner(anOwnerStage);
@@ -857,19 +832,12 @@ public class GuiUtil {
                     true, true
             ));
             tmpEnlargedStructureViewStackPane.getChildren().add(tmpStructureImage);
-            //copyImageMenuItem
-            MenuItem tmpCopyImageMenuItem = new MenuItem(Message.get("OverviewView.contextMenu.copyImageMenuItem"));
-            tmpCopyImageMenuItem.setOnAction(anActionEvent -> GuiUtil.copyMoleculeStructureImageToClipboard(aMoleculeDataModel));
-            //copySmilesMenuItem
-            MenuItem tmpCopySmilesMenuItem = new MenuItem(Message.get("OverviewView.contextMenu.copySmilesMenuItem"));
-            tmpCopySmilesMenuItem.setOnAction(anActionEvent -> GuiUtil.copyMoleculeSmilesToClipboard(aMoleculeDataModel));
-            //copyNameMenuItem
-            MenuItem tmpCopyNameMenuItem = new MenuItem(Message.get("OverviewView.contextMenu.copyNameMenuItem"));
-            tmpCopyNameMenuItem.setOnAction(anActionEvent -> GuiUtil.copyMoleculeNameToClipboard(aMoleculeDataModel));
-            tmpContextMenu.getItems().addAll(tmpCopyImageMenuItem, tmpCopySmilesMenuItem, tmpCopyNameMenuItem, new SeparatorMenuItem());
+            //copy items of the structure context menu, without the separator and the "Enlarge Structure" item
+            List<MenuItem> tmpStructureMenuItems = GuiUtil.createStructureMenuItems(aMoleculeDataModel, anOwnerStage);
+            tmpContextMenu.getItems().addAll(tmpStructureMenuItems.subList(0, tmpStructureMenuItems.size() - 2));
             tmpStructureImage.setOnContextMenuRequested(event -> tmpContextMenu.show(tmpStructureImage, event.getScreenX(), event.getScreenY()));
             //listener for resize events to fit the structure depiction to the view size
-            ChangeListener<Number> tmpStageResizeEventListener = (observable, oldValue, newValue) -> {
+            ChangeListener<Number> tmpStageResizeEventListener = (observable, oldValue, newValue) -> Platform.runLater(() -> {
                 tmpEnlargedStructureViewStackPane.getChildren().clear();
                 try {
                     ImageView tmpUpdatedStructureImage = new ImageView(DepictionUtil.depictImage(aMoleculeDataModel.getAtomContainer(), 1.0,
@@ -890,7 +858,7 @@ public class GuiUtil {
                     );
                     tmpEnlargedStructureViewStage.close();
                 }
-            };
+            });
             tmpEnlargedStructureViewStage.heightProperty().addListener(tmpStageResizeEventListener);
             tmpEnlargedStructureViewStage.widthProperty().addListener(tmpStageResizeEventListener);
             tmpEnlargedStructureViewStage.show();

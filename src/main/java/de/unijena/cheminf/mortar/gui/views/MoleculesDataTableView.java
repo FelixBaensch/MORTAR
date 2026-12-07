@@ -40,8 +40,8 @@ import javafx.scene.Node;
 import javafx.scene.control.CheckBox;
 import javafx.scene.control.ContextMenu;
 import javafx.scene.control.MenuItem;
+import javafx.scene.control.TableCell;
 import javafx.scene.control.TableColumn;
-import javafx.scene.control.TablePosition;
 import javafx.scene.control.TableView;
 import javafx.scene.control.cell.CheckBoxTableCell;
 import javafx.scene.control.cell.PropertyValueFactory;
@@ -167,17 +167,16 @@ public class MoleculesDataTableView extends TableView implements IDataTableView 
     private void showContextMenuForFocusedCell(ContextMenuEvent aContextMenuEvent) {
         aContextMenuEvent.consume();
         this.contextMenu.hide();
-        TablePosition<?, ?> tmpFocusedCell = this.getFocusModel().getFocusedCell();
-        if (tmpFocusedCell == null || tmpFocusedCell.getTableColumn() == null
-                || tmpFocusedCell.getRow() < 0 || tmpFocusedCell.getRow() >= this.getItems().size()) {
+        TableCell tmpClickedCell = GuiUtil.getClickedTableCell(aContextMenuEvent);
+        if (tmpClickedCell == null) {
             return;
         }
-        TableColumn<?, ?> tmpColumn = tmpFocusedCell.getTableColumn();
+        TableColumn tmpColumn = tmpClickedCell.getTableColumn();
         if (tmpColumn == this.nameColumn) {
             this.contextMenu.getItems().setAll(this.copyMenuItem);
         } else if (tmpColumn == this.structureColumn
                 && this.getScene() != null && this.getScene().getWindow() instanceof Stage tmpOwnerStage) {
-            MoleculeDataModel tmpMolecule = (MoleculeDataModel) this.getItems().get(tmpFocusedCell.getRow());
+            MoleculeDataModel tmpMolecule = (MoleculeDataModel) this.getItems().get(tmpClickedCell.getIndex());
             this.contextMenu.getItems().setAll(GuiUtil.createStructureMenuItems(tmpMolecule, tmpOwnerStage));
         } else {
             //selection column: no context menu

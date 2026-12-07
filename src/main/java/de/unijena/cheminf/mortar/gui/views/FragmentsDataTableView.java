@@ -41,7 +41,6 @@ import javafx.scene.control.MenuItem;
 import javafx.scene.control.SeparatorMenuItem;
 import javafx.scene.control.TableCell;
 import javafx.scene.control.TableColumn;
-import javafx.scene.control.TablePosition;
 import javafx.scene.control.TableView;
 import javafx.scene.control.cell.PropertyValueFactory;
 import javafx.scene.image.Image;
@@ -299,7 +298,7 @@ public class FragmentsDataTableView extends TableView implements IDataTableView{
         this.getColumns().add(this.moleculePercentageColumn);
         //context menu
         this.contextMenu = new ContextMenu();
-        this.setOnContextMenuRequested(this::showContextMenuForFocusedCell);
+        this.setOnContextMenuRequested(this::showContextMenuForClickedCell);
         //-copyMenuItem
         this.copyMenuItem = GuiUtil.createCopyMenuItem();
         //-overviewViewMenuItem
@@ -314,19 +313,18 @@ public class FragmentsDataTableView extends TableView implements IDataTableView{
      *
      * @param aContextMenuEvent the context menu request event
      */
-    private void showContextMenuForFocusedCell(ContextMenuEvent aContextMenuEvent) {
+    private void showContextMenuForClickedCell(ContextMenuEvent aContextMenuEvent) {
         aContextMenuEvent.consume();
         this.contextMenu.hide();
-        TablePosition<?, ?> tmpFocusedCell = this.getFocusModel().getFocusedCell();
-        if (tmpFocusedCell == null || tmpFocusedCell.getTableColumn() == null
-                || tmpFocusedCell.getRow() < 0 || tmpFocusedCell.getRow() >= this.getItems().size()) {
+        TableCell tmpClickedCell = GuiUtil.getClickedTableCell(aContextMenuEvent);
+        if (tmpClickedCell == null) {
             return;
         }
         if (!(this.getScene() != null && this.getScene().getWindow() instanceof Stage tmpOwnerStage)) {
             return;
         }
-        FragmentDataModel tmpFragment = (FragmentDataModel) this.getItems().get(tmpFocusedCell.getRow());
-        TableColumn<?, ?> tmpColumn = tmpFocusedCell.getTableColumn();
+        FragmentDataModel tmpFragment = (FragmentDataModel) this.getItems().get(tmpClickedCell.getIndex());
+        TableColumn tmpColumn = tmpClickedCell.getTableColumn();
         List<MenuItem> tmpMenuItems = new ArrayList<>();
         if (tmpColumn == this.structureColumn) {
             tmpMenuItems.addAll(GuiUtil.createStructureMenuItems(tmpFragment, tmpOwnerStage));
