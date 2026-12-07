@@ -418,7 +418,7 @@ public class MainViewController {
      * @param aStatus the status to use for calling System.exit(); a nonzero status code indicates abnormal termination
      */
     private void closeApplication(int aStatus) {
-        if (!moleculeDataModelList.isEmpty() && (!this.isFragmentationStopAndDataLossConfirmed())) {
+        if (!this.moleculeDataModelList.isEmpty() && (!this.isFragmentationStopAndDataLossConfirmed())) {
             return;
         }
         this.settingsContainer.preserveSettings();
@@ -1039,9 +1039,9 @@ public class MainViewController {
         //the binding only updates the display name property, the fragmenter itself must be set separately; a listener
         // on the value is used instead of an action event handler because the latter is only called once the box
         // has been rendered
-        tmpFragmentationAlgorithmComboBox.valueProperty().addListener((observable, oldValue, newValue) -> {
-            if (!Objects.isNull(newValue)) {
-                this.fragmentationService.setSelectedFragmenter(newValue);
+        tmpFragmentationAlgorithmComboBox.valueProperty().addListener((anObservable, anOldValue, aNewValue) -> {
+            if (!Objects.isNull(aNewValue)) {
+                this.fragmentationService.setSelectedFragmenter(aNewValue);
             }
         });
         tmpFragmentationButtonsHBox.getChildren().add(tmpFragmentationAlgorithmComboBox);
@@ -1150,13 +1150,23 @@ public class MainViewController {
     //
     /**
      * Gets called by the cancel fragmentation button. The fragmentation button stays disabled until the fragmentation
-     * thread has terminated, see {@link #releaseFragmentationControlsAfterCancellation(Task)}.
+     * thread has terminated, see {@link #releaseFragmentationControlsAfterCancellation(Task)}. Does nothing if the
+     * cancellation of the current fragmentation was already requested.
      */
     private void interruptFragmentation() {
+        if (this.isFragmentationCancellationRequested) {
+            //the cancelled fragmentation is still stopping, its thread releases the controls when it has terminated
+            return;
+        }
         this.isFragmentationCancellationRequested = true;
         //cancel() of the task was overridden to shut down the executor service in FragmentationService
         this.parallelFragmentationMainTask.cancel(true);
         this.cancelFragmentationButton.setVisible(false);
+        if (Objects.isNull(this.fragmentationThread) || !this.fragmentationThread.isAlive()) {
+            //the thread has already ended (or was never started) without the controls being released, e.g. because
+            // of an exception in the success handler of the task, so nothing else would release them anymore
+            this.releaseFragmentationControlsAfterCancellation(this.parallelFragmentationMainTask);
+        }
     }
     //
     /**
@@ -1195,9 +1205,9 @@ public class MainViewController {
         boolean tmpIsKeepLastFragmentSetting = this.settingsContainer.isKeepLastFragmentSetting();
         boolean tmpIsStereoChemRegarded = this.settingsContainer.getRegardStereochemistrySetting();
         try {
+            this.isFragmentationCancellationRequested = false;
             this.fragmentationButton.setDisable(true);
             this.cancelFragmentationButton.setVisible(true);
-            this.isFragmentationCancellationRequested = false;
             this.parallelFragmentationMainTask = new Task<>() {
                 @Override
                 protected Void call() throws Exception {
