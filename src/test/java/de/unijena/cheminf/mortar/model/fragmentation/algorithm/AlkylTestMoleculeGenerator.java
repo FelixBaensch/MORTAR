@@ -99,7 +99,7 @@ final class AlkylTestMoleculeGenerator {
         AlkylTestMoleculeGenerator.MOTIFS.put("butadiene (conjugated D-S-D)", "C=CC=C");
         AlkylTestMoleculeGenerator.MOTIFS.put("hexatriene (conjugated D-S-D-S-D)", "C=CC=CC=C");
         AlkylTestMoleculeGenerator.MOTIFS.put("butadiyne (conjugated T-S-T)", "C#CC#C");
-        AlkylTestMoleculeGenerator.MOTIFS.put("butenyne (D-S-T, not conjugated)", "C=CC#C");
+        AlkylTestMoleculeGenerator.MOTIFS.put("butenyne (conjugated D-S-T)", "C=CC#C");
         //isolated multiple bonds
         AlkylTestMoleculeGenerator.MOTIFS.put("isolated double bond", "C=C");
         AlkylTestMoleculeGenerator.MOTIFS.put("isolated triple bond", "C#C");

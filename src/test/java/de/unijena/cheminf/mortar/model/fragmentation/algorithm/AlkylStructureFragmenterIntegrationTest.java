@@ -857,7 +857,7 @@ public class AlkylStructureFragmenterIntegrationTest {
      * fragmenter's internal markers:
      * <ul>
      *     <li>ring bonds, double/triple bonds, bonds between aromatic atoms (of any order, also without bond order) and
-     *     single bonds of conjugated systems (D-S-D, T-S-T, aromatic atoms counting like double bond atoms) are never
+     *     single bonds of conjugated systems (single bonds between double bond, triple bond or aromatic atoms) are never
      *     cut; aromatic atoms are never tertiary/quaternary carbons;</li>
      *     <li>with isolation of tertiary/quaternary carbons, such a carbon is returned as single carbon saturated with
      *     pseudo atoms, unless it is bonded to a ring and not to be separated from it;</li>
@@ -926,14 +926,15 @@ public class AlkylStructureFragmenterIntegrationTest {
         for (IBond tmpBond : aMolecule.bonds()) {
             int tmpBegin = aMolecule.indexOf(tmpBond.getBegin());
             int tmpEnd = aMolecule.indexOf(tmpBond.getEnd());
-            boolean tmpIsBeginPi = tmpHasDouble[tmpBegin] || tmpHasAromaticWithoutOrder[tmpBegin] || tmpBond.getBegin().isAromatic();
-            boolean tmpIsEndPi = tmpHasDouble[tmpEnd] || tmpHasAromaticWithoutOrder[tmpEnd] || tmpBond.getEnd().isAromatic();
+            boolean tmpIsBeginPi = tmpHasDouble[tmpBegin] || tmpHasTriple[tmpBegin] || tmpHasAromaticWithoutOrder[tmpBegin]
+                    || tmpBond.getBegin().isAromatic();
+            boolean tmpIsEndPi = tmpHasDouble[tmpEnd] || tmpHasTriple[tmpEnd] || tmpHasAromaticWithoutOrder[tmpEnd]
+                    || tmpBond.getEnd().isAromatic();
             if (this.isAromaticWithoutOrder(tmpBond) || (tmpBond.getBegin().isAromatic() && tmpBond.getEnd().isAromatic())) {
                 tmpAromaticBonds.add(this.atomPairKey(tmpBegin, tmpEnd));
                 tmpIsConjugated[tmpBegin] = true;
                 tmpIsConjugated[tmpEnd] = true;
-            } else if (tmpBond.getOrder() == IBond.Order.SINGLE
-                    && ((tmpIsBeginPi && tmpIsEndPi) || (tmpHasTriple[tmpBegin] && tmpHasTriple[tmpEnd]))) {
+            } else if (tmpBond.getOrder() == IBond.Order.SINGLE && tmpIsBeginPi && tmpIsEndPi) {
                 tmpConjugatedSingleBonds.add(this.atomPairKey(tmpBegin, tmpEnd));
                 tmpIsConjugated[tmpBegin] = true;
                 tmpIsConjugated[tmpEnd] = true;

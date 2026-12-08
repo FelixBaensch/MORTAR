@@ -85,14 +85,13 @@ import java.util.logging.Logger;
  *     <li><b>Rings</b>: ring bonds are never cut, fused and spiro ring systems stay one fragment; rings connected by a
  *     non-conjugated single bond are separated. Example: {@code C1CCC(CC1)C1CCCCC1 -> C1CCCCC1, C1CCCCC1}.</li>
  *     <li><b>Conjugated pi systems</b>: bonds of conjugated systems are never cut. A single bond is conjugated if both
- *     its atoms are part of a double bond or are aromatic (double-single-double), or both are part of a triple bond
- *     (triple-single-triple); a double and a triple bond separated by a single bond are not conjugated. Aromatic atoms
- *     are always part of a conjugated system, also if they are remnants of aromatic rings without aromatic bonds or
- *     bond orders (e.g. the Ertl algorithm extracts aromatic hetero atoms as single-atom functional groups, which
- *     leaves linear, pseudo-aromatic remnants of the ring); bonds between aromatic atoms are never cut and aromatic
- *     atoms are neither tertiary/quaternary carbons nor chain atoms. Rings and conjugated
- *     systems form the "core" substructures. Examples: {@code C=Cc1ccccc1 -> C=Cc1ccccc1};
- *     {@code C=CC#C -> C=C, C#C}; Ertl remnant {@code cCCC -> c, CCC}.</li>
+ *     its atoms are part of a double or triple bond or are aromatic. Aromatic atoms are always part of a conjugated
+ *     system, also if they are remnants of aromatic rings without aromatic bonds or bond orders (e.g. the Ertl algorithm
+ *     extracts aromatic hetero atoms as single-atom functional groups, which leaves linear, pseudo-aromatic remnants of
+ *     the ring); bonds between aromatic atoms are never cut and aromatic atoms are neither tertiary/quaternary carbons
+ *     nor chain atoms. Rings and conjugated systems form the "core" substructures. Examples:
+ *     {@code C=Cc1ccccc1 -> C=Cc1ccccc1};
+ *     {@code C#Cc1ccccc1 -> C#Cc1ccccc1}; {@code C=CC#C -> C=CC#C}; Ertl remnant {@code cCCC -> c, CCC}.</li>
  *     <li><b>Multiple bonds</b>: double and triple bonds are never cut. A multiple bond attached to a core atom
  *     (e.g. an exocyclic double bond) belongs to that core, all other multiple bonds form isolated fragments.
  *     Examples: {@code C=C1CCCCC1 -> C=C1CCCCC1}; {@code CC=CC -> C=C, C, C}.</li>
@@ -109,8 +108,10 @@ import java.util.logging.Logger;
  *         saturated neighbors to further atoms are cut, except to the tertiary/quaternary carbon of another unit: units
  *         that are directly bonded or share a saturated neighbor form one fragment. Examples: isolation inactive
  *         {@code CC(C)(C)CCCC(C)C -> CC(C)(C)C, CC(C)C, C}; shared neighbor {@code CC(C)CC(C)C -> CC(C)CC(C)C}, but
- *         {@code CC(C)CCC(C)C -> CC(C)C, CC(C)C}; kept at ring {@code CC(C)c1ccccc1 -> CC(C)c1ccccc1}; bonded to ring
- *         and conjugated system {@code CC(C1CCCCC1)C=CC=C -> C=CC=CC(C)C1CCCCC1}.</li>
+ *         {@code CC(C)CCC(C)C -> CC(C)C, CC(C)C}; kept at ring {@code CC(C)c1ccccc1 -> CC(C)c1ccccc1}; kept at two
+ *         rings, which therefore stay connected {@code C1CCCCC1C(C)C1CCCCC1 -> C1CCCCC1C(C)C1CCCCC1} (but
+ *         {@code C1CCCCC1CC1CCCCC1 -> C1CCCCC1, C, C1CCCCC1}); bonded to ring and conjugated system
+ *         {@code CC(C1CCCCC1)C=CC=C -> C=CC=CC(C)C1CCCCC1}.</li>
  *     </ul></li>
  *     <li><b>Pseudo atoms</b>: every cut bond of a tertiary/quaternary carbon is replaced by a pseudo atom on that carbon,
  *     so that the carbon keeps its original number of bonds; the other side of the cut is saturated with hydrogen.
@@ -127,7 +128,10 @@ import java.util.logging.Logger;
  * stereo chemistry of the input molecule is transferred to the fragments (if the respective setting is active):
  * tetrahedral stereocenters, whose cut neighbors are replaced by the respective pseudo atom or, with hydrogen
  * saturation, by an implicit hydrogen atom, and double bonds with at least one kept substituent on each side, if they
- * are still stereogenic in the fragment.
+ * are still stereogenic in the fragment. Axial stereo elements (e.g. of allenes or atropisomers) are not transferred,
+ * also if the molecule is not split, because the CDK does not reliably determine whether they are still stereogenic in
+ * a fragment; both enantiomers of such a molecule therefore give the same fragments. Fragments that consist of
+ * hydrogen atoms only (e.g. a proton of a multi-component input) are not returned.
  * </p>
  * <p>
  * The result does not depend on a perception of aromaticity: ring bonds are never cut, and the Kekulé structures of
@@ -498,6 +502,8 @@ public class AlkylStructureFragmenter implements IMoleculeFragmenter {
      * @throws IllegalArgumentException if the given value is smaller than 1
      */
     public void setMaxChainLengthSetting(int aValue) throws IllegalArgumentException {
+        //checked here as well, because the overridden set() method of the property also shows a GUI alert, which fails
+        // without a running JavaFX application (e.g. in tests or when the class is used as library)
         if (aValue < 1) {
             throw new IllegalArgumentException("Given chain length cannot be smaller than 1.");
         }
@@ -697,7 +703,7 @@ public class AlkylStructureFragmenter implements IMoleculeFragmenter {
             tmpClassification.isAromaticAtom[i] = tmpAtom.isAromatic();
             tmpClassification.isConjugatedAtom[i] = tmpAtom.isAromatic();
         }
-        //conjugated bonds: aromatic bonds and single bonds between two pi atoms (D-S-D incl. aromatic, T-S-T)
+        //conjugated bonds: aromatic bonds and single bonds between two pi atoms (double, triple or aromatic)
         for (int i = 0; i < tmpBondCount; i++) {
             IBond tmpBond = aMolecule.getBond(i);
             int tmpBeginAtomIndex = aMolecule.indexOf(tmpBond.getBegin());
@@ -705,8 +711,7 @@ public class AlkylStructureFragmenter implements IMoleculeFragmenter {
             boolean tmpIsAromatic = this.isAromaticBondWithoutOrder(tmpBond)
                     || (tmpClassification.isAromaticAtom[tmpBeginAtomIndex] && tmpClassification.isAromaticAtom[tmpEndAtomIndex]);
             boolean tmpIsConjugatedSingleBond = tmpBond.getOrder() == IBond.Order.SINGLE
-                    && ((this.isDoubleBondOrAromaticAtom(tmpClassification, tmpBeginAtomIndex) && this.isDoubleBondOrAromaticAtom(tmpClassification, tmpEndAtomIndex))
-                    || (tmpClassification.hasTripleOrQuadrupleBond[tmpBeginAtomIndex] && tmpClassification.hasTripleOrQuadrupleBond[tmpEndAtomIndex]));
+                    && this.isPiAtom(tmpClassification, tmpBeginAtomIndex) && this.isPiAtom(tmpClassification, tmpEndAtomIndex);
             if (tmpIsAromatic || tmpIsConjugatedSingleBond) {
                 tmpClassification.isConjugatedBond[i] = true;
                 tmpClassification.isConjugatedAtom[tmpBeginAtomIndex] = true;
@@ -844,7 +849,8 @@ public class AlkylStructureFragmenter implements IMoleculeFragmenter {
     /**
      * Builds the fragments from the kept bonds: the connected parts of the kept bonds are copied into new atom
      * containers, cut bonds of tertiary/quaternary carbons are replaced by pseudo atoms, free valences are saturated
-     * with implicit hydrogens (if set) and the stereo chemistry is transferred (if set).
+     * with implicit hydrogens (if set) and the stereo chemistry is transferred (if set). Fragments that consist of
+     * hydrogen atoms only are skipped.
      *
      * @param aMolecule the molecule to fragment
      * @param aClassification classification of the molecule's atoms and bonds
@@ -926,6 +932,9 @@ public class AlkylStructureFragmenter implements IMoleculeFragmenter {
                 this.removeNonStereogenicElements(tmpFragment);
             }
         }
+        //hydrogen atoms that are not bonded to any carbon atom (e.g. a proton of a multi-component input) are no alkyl
+        // fragments
+        tmpFragments.removeIf(this::consistsOfHydrogenOnly);
         return tmpFragments;
     }
     //</editor-fold>
@@ -1256,7 +1265,7 @@ public class AlkylStructureFragmenter implements IMoleculeFragmenter {
                                 tmpCarrierCopies, tmpConformation));
                     }
                 }
-                //other stereo element types are not transferred
+                //other stereo element types (e.g. axial stereo of allenes) are not transferred, see class documentation
             } catch (Exception anException) {
                 AlkylStructureFragmenter.LOGGER.log(Level.WARNING, String.format("Stereo element could not be transferred for molecule %s: %s",
                         aMolecule.getProperty(Importer.MOLECULE_NAME_PROPERTY_KEY), anException), anException);
@@ -1372,6 +1381,21 @@ public class AlkylStructureFragmenter implements IMoleculeFragmenter {
     }
 
     /**
+     * Checks whether the given fragment consists of hydrogen atoms only.
+     *
+     * @param aFragment the fragment to check
+     * @return true if all atoms of the fragment are hydrogen atoms
+     */
+    private boolean consistsOfHydrogenOnly(IAtomContainer aFragment) {
+        for (IAtom tmpAtom : aFragment.atoms()) {
+            if (Objects.isNull(tmpAtom.getAtomicNumber()) || tmpAtom.getAtomicNumber() != IElement.H) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /**
      * Checks whether the given bond is aromatic but has no assigned bond order, e.g. in remnants of aromatic rings that
      * cannot be kekulized after a previous fragmentation.
      *
@@ -1394,15 +1418,15 @@ public class AlkylStructureFragmenter implements IMoleculeFragmenter {
     }
 
     /**
-     * Checks whether the given atom is part of a double bond (and no triple bond), aromatic or part of an aromatic bond
-     * without bond order, i.e. whether a single bond to it can be part of a conjugated system of double bonds.
+     * Checks whether the given atom is part of a double, triple or quadruple bond, aromatic or part of an aromatic bond
+     * without bond order, i.e. whether a single bond to it can be part of a conjugated pi system.
      *
      * @param aClassification classification of the molecule's atoms and bonds
      * @param anAtomIndex index of the atom
-     * @return true if the atom is a double bond or aromatic atom
+     * @return true if the atom is a pi atom
      */
-    private boolean isDoubleBondOrAromaticAtom(MoleculeClassification aClassification, int anAtomIndex) {
-        return (aClassification.hasDoubleBond[anAtomIndex] && !aClassification.hasTripleOrQuadrupleBond[anAtomIndex])
+    private boolean isPiAtom(MoleculeClassification aClassification, int anAtomIndex) {
+        return aClassification.hasDoubleBond[anAtomIndex] || aClassification.hasTripleOrQuadrupleBond[anAtomIndex]
                 || aClassification.isAromaticAtom[anAtomIndex] || aClassification.hasAromaticBondWithoutOrder[anAtomIndex];
     }
 

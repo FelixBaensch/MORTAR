@@ -92,7 +92,8 @@ public class SettingsView extends AnchorPane {
      */
     public static final double TAB_HEAD_LENGTH = 40.0;
     /**
-     * Extent of every tab head perpendicular to the side of the tab pane (on screen: width), enough for the tab titles.
+     * Extent of every tab head perpendicular to the side of the tab pane (on screen: width), enough for the tab titles;
+     * longer titles are shortened with an ellipsis.
      */
     public static final double TAB_HEAD_THICKNESS = 150.0;
     //</editor-fold>
@@ -178,6 +179,9 @@ public class SettingsView extends AnchorPane {
         tmpTab.setClosable(false);
         tmpTab.setId(aLabel);
         Label tmpTabTitle = new Label(aLabel);
+        //a title that does not fit into the tab head is shortened with an ellipsis, the tooltip shows the full title
+        tmpTabTitle.setMaxWidth(SettingsView.TAB_HEAD_THICKNESS - 2 * GuiDefinitions.GUI_INSETS_VALUE);
+        tmpTab.setTooltip(GuiUtil.createTooltip(aLabel));
         StackPane tmpStackPane = new StackPane(new Group(tmpTabTitle));
         tmpTab.setGraphic(tmpStackPane);
         ScrollPane tmpScrollPane = new ScrollPane();

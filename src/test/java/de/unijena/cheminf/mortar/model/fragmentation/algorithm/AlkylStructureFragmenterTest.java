@@ -332,8 +332,8 @@ public class AlkylStructureFragmenterTest {
 
     /**
      * Test for the detection of conjugated pi bond systems.
-     * Hexatriene has to be classified completely. Double and triple bonds separated by a single bond (D-S-T) are not
-     * regarded as conjugated, also not if the double bond is part of an aromatic ring (phenylacetylene).
+     * Hexatriene has to be classified completely. Double and triple bonds separated by a single bond are conjugated as
+     * well, also if the double bond is part of an aromatic ring (phenylacetylene).
      *
      * @throws InvalidSmilesException if SMILES cannot be parsed
      */
@@ -345,14 +345,19 @@ public class AlkylStructureFragmenterTest {
         AlkylStructureFragmenter.MoleculeClassification tmpClassification = tmpASF.classify(tmpMolecule);
         this.assertAtoms(tmpClassification.isConjugatedAtom, 0, 1, 2, 3, 4, 5);
         this.assertBonds(tmpMolecule, tmpClassification.isConjugatedBond, new int[][]{{0, 1}, {1, 2}, {2, 3}, {3, 4}, {4, 5}});
-        //D-S-T is not conjugated
-        tmpClassification = tmpASF.classify(tmpParser.parseSmiles("C=CC#C"));
-        this.assertAtoms(tmpClassification.isConjugatedAtom);
-        //phenylacetylene: only the ring is conjugated
-        tmpMolecule = tmpParser.parseSmiles("C#CC1=CC=CC=C1");
+        //double-single-triple is conjugated
+        tmpMolecule = tmpParser.parseSmiles("C=CC#C");
         tmpClassification = tmpASF.classify(tmpMolecule);
-        this.assertAtoms(tmpClassification.isConjugatedAtom, 2, 3, 4, 5, 6, 7);
-        this.assertBonds(tmpMolecule, tmpClassification.isConjugatedBond, new int[][]{{2, 3}, {3, 4}, {4, 5}, {5, 6}, {6, 7}, {7, 2}});
+        this.assertAtoms(tmpClassification.isConjugatedAtom, 0, 1, 2, 3);
+        this.assertBonds(tmpMolecule, tmpClassification.isConjugatedBond, new int[][]{{0, 1}, {1, 2}, {2, 3}});
+        //phenylacetylene: the triple bond is conjugated with the ring, in Kekulé and in aromatic notation
+        for (String tmpSmiles : new String[]{"C#CC1=CC=CC=C1", "C#Cc1ccccc1"}) {
+            tmpMolecule = tmpParser.parseSmiles(tmpSmiles);
+            tmpClassification = tmpASF.classify(tmpMolecule);
+            this.assertAtoms(tmpClassification.isConjugatedAtom, 0, 1, 2, 3, 4, 5, 6, 7);
+            this.assertBonds(tmpMolecule, tmpClassification.isConjugatedBond,
+                    new int[][]{{0, 1}, {1, 2}, {2, 3}, {3, 4}, {4, 5}, {5, 6}, {6, 7}, {7, 2}});
+        }
     }
     //</editor-fold>
     //
@@ -368,7 +373,8 @@ public class AlkylStructureFragmenterTest {
         this.assertExpectedFragments(new Object[][]{
                 {"C1CCC(CC1)C1CCCCC1", true, false, 6, "C1CCCCC1 C1CCCCC1"},
                 {"C=Cc1ccccc1", true, false, 6, "C=Cc1ccccc1"},
-                {"C=CC#C", true, false, 6, "C=C C#C"},
+                {"C#Cc1ccccc1", true, false, 6, "C#Cc1ccccc1"},
+                {"C=CC#C", true, false, 6, "C=CC#C"},
                 {"cCCC", true, false, 6, "c CCC"},
                 {"C=C1CCCCC1", true, false, 6, "C=C1CCCCC1"},
                 {"CC=CC", true, false, 6, "C=C C C"},
@@ -378,6 +384,8 @@ public class AlkylStructureFragmenterTest {
                 {"CC(C)CC(C)C", false, false, 6, "CC(C)CC(C)C"},
                 {"CC(C)CCC(C)C", false, false, 6, "CC(C)C CC(C)C"},
                 {"CC(C)c1ccccc1", true, false, 6, "CC(C)c1ccccc1"},
+                {"C1CCCCC1C(C)C1CCCCC1", true, false, 6, "C1CCCCC1C(C)C1CCCCC1"},
+                {"C1CCCCC1CC1CCCCC1", true, false, 6, "C1CCCCC1 C C1CCCCC1"},
                 {"CC(C1CCCCC1)C=CC=C", true, false, 6, "C=CC=CC(C)C1CCCCC1"},
                 {"C=CC(C)(C)C", false, false, 6, "C=C *C(C)(C)C"},
                 {"CC(C)c1ccccc1", false, true, 6, "*C(C)C c1ccccc1"},
@@ -525,9 +533,9 @@ public class AlkylStructureFragmenterTest {
     }
 
     /**
-     * Tests hydrogen atoms that remain explicit after hydrogen suppression (isotopes, molecular hydrogen). They are no
-     * neighbors in the sense of the tertiary/quaternary carbon detection, stay bonded to their atom and do not form
-     * fragments of their own; saturation does not create molecular hydrogen.
+     * Tests hydrogen atoms that remain explicit after hydrogen suppression (isotopes). They are no neighbors in the
+     * sense of the tertiary/quaternary carbon detection, stay bonded to their atom and do not form fragments of their
+     * own.
      *
      * @throws Exception if a SMILES cannot be parsed or the fragmentation fails
      */
@@ -539,9 +547,22 @@ public class AlkylStructureFragmenterTest {
                 //tertiary carbon with deuterium, the deuterium stays on the carbon
                 {"[2H]C(C)(C)C", true, false, 6, "[2H]C(*)(*)* C C C"},
                 //deuterium in a chain, the carbon is secondary and therefore cut from the ring
-                {"[2H]C(CC)C1CCCCC1", true, false, 6, "[2H]CCC C1CCCCC1"},
-                //molecular hydrogen is no fragment of its own after saturation
-                {"CC.[H][H]", true, false, 6, "CC [H][H]"}});
+                {"[2H]C(CC)C1CCCCC1", true, false, 6, "[2H]CCC C1CCCCC1"}});
+    }
+
+    /**
+     * Tests that hydrogen atoms that are not bonded to any carbon atom (molecular hydrogen, a proton or a single
+     * deuterium atom of a multi-component input) are not returned as fragments.
+     *
+     * @throws Exception if a SMILES cannot be parsed or the fragmentation fails
+     */
+    @Test
+    public void hydrogenOnlyFragmentTest() throws Exception {
+        AlkylStructureFragmenter tmpASF = new AlkylStructureFragmenter();
+        for (String tmpSmiles : new String[]{"CC.[H][H]", "CC.[H+]", "CC.[2H]"}) {
+            List<IAtomContainer> tmpFragments = tmpASF.fragmentMolecule(this.parse(tmpSmiles));
+            Assertions.assertEquals(List.of("CC"), this.toSortedUniqueSmiles(tmpFragments, false), tmpSmiles);
+        }
     }
 
     /**
