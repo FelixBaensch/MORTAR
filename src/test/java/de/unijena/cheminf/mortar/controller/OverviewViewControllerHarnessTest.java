@@ -60,6 +60,9 @@ import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
+import java.util.concurrent.ScheduledFuture;
+import java.util.concurrent.ScheduledThreadPoolExecutor;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.BiConsumer;
@@ -326,7 +329,8 @@ public class OverviewViewControllerHarnessTest extends AbstractFxTestCase {
     /**
      * Drives the ITEM_WITH_FRAGMENTS_SAMPLE data source (its own title branch) and closes the view via the close button,
      * exercising the close-button action handler and {@code closeOverviewViewEvent}. Behavioral assertion: the stage is
-     * no longer showing and the controller has discarded its GUI caches.
+     * no longer showing, the controller has discarded its GUI caches, and a single-click action still pending at the
+     * close is cancelled (shutting the executor down alone would let a delayed task run).
      *
      * @throws Exception if anything goes wrong on the FX thread
      */
@@ -336,8 +340,15 @@ public class OverviewViewControllerHarnessTest extends AbstractFxTestCase {
             OverviewViewControllerHarnessTest.setBooleanField(aController, "createStructureImages", true);
             OverviewViewControllerHarnessTest.invokeCreateOverviewViewPage(aController, 0, 5, 5);
             Stage tmpStage = (Stage) aView.getScene().getWindow();
+            //a pending single-click action, as a click shortly before the close would have scheduled it
+            ScheduledThreadPoolExecutor tmpExecutor =
+                    (ScheduledThreadPoolExecutor) TestUtil.getField(aController, "scheduledThreadPoolExecutor");
+            ScheduledFuture<?> tmpPendingAction = tmpExecutor.schedule(() -> { }, 1, TimeUnit.HOURS);
+            TestUtil.setField(aController, "scheduledFuture", tmpPendingAction);
             aView.getCloseButton().fire();
             OverviewViewControllerHarnessTest.assertOverviewViewClosed(aController, tmpStage);
+            Assertions.assertTrue(tmpPendingAction.isCancelled(),
+                    "closing must cancel a single-click action that is still pending");
         });
     }
     //
