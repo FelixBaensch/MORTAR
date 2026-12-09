@@ -811,7 +811,8 @@ public class Exporter {
                 try {
                     tmpPDFDocument.close();
                 } catch (ExceptionConverter anExceptionConverter) {
-                    Exporter.LOGGER.log(Level.WARNING, anExceptionConverter.toString(), anExceptionConverter);
+                    //expected for a cancelled export, so not worth a warning in the log
+                    Exporter.LOGGER.log(Level.FINE, anExceptionConverter.toString(), anExceptionConverter);
                 }
             }
             //the document close closes the output stream on the success path; on the guarded (zero-page) or failing
