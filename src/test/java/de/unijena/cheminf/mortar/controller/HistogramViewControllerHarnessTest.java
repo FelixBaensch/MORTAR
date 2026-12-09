@@ -36,12 +36,14 @@ import javafx.event.Event;
 import javafx.scene.Node;
 import javafx.scene.chart.BarChart;
 import javafx.scene.chart.XYChart;
+import javafx.scene.control.ContextMenu;
 import javafx.scene.image.ImageView;
 import javafx.scene.input.ContextMenuEvent;
 import javafx.scene.input.MouseButton;
 import javafx.scene.input.MouseEvent;
 import javafx.scene.layout.StackPane;
 import javafx.stage.Stage;
+import javafx.stage.Window;
 import javafx.stage.WindowEvent;
 
 import org.junit.jupiter.api.Assertions;
@@ -382,9 +384,19 @@ public class HistogramViewControllerHarnessTest extends AbstractFxTestCase {
                 "hovering out did not recolour the bar back, style was: " + tmpBarNode.getStyle());
         Assertions.assertNull(tmpStructureImageView.getImage(), "hovering out did not clear the structure image");
         //right click: the per-bar context menu must open, which is a real popup window even headlessly
-        Assertions.assertDoesNotThrow(() -> Event.fireEvent(tmpBarNode,
-                        new ContextMenuEvent(ContextMenuEvent.CONTEXT_MENU_REQUESTED, 1.0, 1.0, 1.0, 1.0, false, null)),
-                "the per-bar context menu could not be opened");
+        Event.fireEvent(tmpBarNode,
+                new ContextMenuEvent(ContextMenuEvent.CONTEXT_MENU_REQUESTED, 1.0, 1.0, 1.0, 1.0, false, null));
+        ContextMenu tmpBarContextMenu = null;
+        for (Window tmpWindow : Window.getWindows()) {
+            if (tmpWindow instanceof ContextMenu tmpContextMenu && tmpContextMenu.isShowing()
+                    && tmpContextMenu.getOwnerNode() == tmpBarNode) {
+                tmpBarContextMenu = tmpContextMenu;
+            }
+        }
+        Assertions.assertNotNull(tmpBarContextMenu, "the right click did not open the per-bar context menu");
+        Assertions.assertEquals(2, tmpBarContextMenu.getItems().size(),
+                "the per-bar context menu must offer copying the SMILES and the structure");
+        tmpBarContextMenu.hide();
     }
     //
     /**
