@@ -41,10 +41,13 @@ import org.junit.jupiter.api.io.TempDir;
 
 import java.awt.Color;
 import java.io.File;
+import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.stream.Stream;
 
 /**
  * Test class for class PreferenceContainer.
@@ -250,8 +253,9 @@ public class PreferenceContainerTest {
     //
     /**
      * Tests that constructing a PreferenceContainer from a corrupt .gzip file (garbage bytes that are no valid GZIP
-     * header) throws an IOException. The read-error catch branch is reached with a real malformed temporary file and
-     * no mock.
+     * header) throws an IOException and does not leave the file open. The read-error catch branch is reached with a real
+     * malformed temporary file and no mock. The open file handles are inspected via /proc/self/fd where it exists
+     * (Linux); on Windows, a leaked handle makes the temporary directory cleanup fail instead.
      *
      * @param aTempDir JUnit-managed temporary directory
      * @throws Exception if anything goes wrong
@@ -261,6 +265,21 @@ public class PreferenceContainerTest {
         File tmpBadFile = aTempDir.resolve("corrupt.gzip").toFile();
         Files.write(tmpBadFile.toPath(), new byte[]{0, 1, 2, 3, 4, 5});
         Assertions.assertThrows(java.io.IOException.class, () -> new PreferenceContainer(tmpBadFile));
+        Path tmpFileDescriptorDir = Path.of("/proc/self/fd");
+        if (Files.isDirectory(tmpFileDescriptorDir)) {
+            Path tmpBadFilePath = tmpBadFile.toPath().toRealPath();
+            List<Path> tmpOpenFiles = new ArrayList<>();
+            try (Stream<Path> tmpDescriptors = Files.list(tmpFileDescriptorDir)) {
+                for (Path tmpDescriptor : tmpDescriptors.toList()) {
+                    try {
+                        tmpOpenFiles.add(Files.readSymbolicLink(tmpDescriptor));
+                    } catch (IOException anException) {
+                        //the descriptor of the directory listing itself is already closed when it is read
+                    }
+                }
+            }
+            Assertions.assertFalse(tmpOpenFiles.contains(tmpBadFilePath), "the corrupt file must not be left open");
+        }
     }
     //
     /**
