@@ -28,6 +28,7 @@ package de.unijena.cheminf.mortar.controller;
 import de.unijena.cheminf.mortar.configuration.Configuration;
 import de.unijena.cheminf.mortar.gui.util.GuiDefinitions;
 import de.unijena.cheminf.mortar.message.Message;
+import de.unijena.cheminf.mortar.model.settings.SettingsContainer;
 import de.unijena.cheminf.mortar.model.util.SimpleIDisplayEnumConstantProperty;
 
 import javafx.beans.property.Property;
@@ -113,7 +114,7 @@ public class HistogramViewControllerTest {
      */
     @Test
     public void calculateBarSpacingSmallBoundaryCharacterizationTest() throws Exception {
-        HistogramViewController tmpController = new HistogramViewController(Configuration.getInstance());
+        HistogramViewController tmpController = new HistogramViewController(Configuration.getInstance(), new SettingsContainer());
         //<= 24 branch: height factor stays 0.0, category gap follows the small-bar formula
         this.assertSmallBarSpacing(tmpController, 24);
         //> 24 branch: height factor is the small histogram-height constant
@@ -128,7 +129,7 @@ public class HistogramViewControllerTest {
      */
     @Test
     public void calculateBarSpacingMediumBoundaryCharacterizationTest() throws Exception {
-        HistogramViewController tmpController = new HistogramViewController(Configuration.getInstance());
+        HistogramViewController tmpController = new HistogramViewController(Configuration.getInstance(), new SettingsContainer());
         this.assertMediumBarSpacing(tmpController, 17);
         this.assertMediumBarSpacing(tmpController, 18);
     }
@@ -141,7 +142,7 @@ public class HistogramViewControllerTest {
      */
     @Test
     public void calculateBarSpacingLargeBoundaryCharacterizationTest() throws Exception {
-        HistogramViewController tmpController = new HistogramViewController(Configuration.getInstance());
+        HistogramViewController tmpController = new HistogramViewController(Configuration.getInstance(), new SettingsContainer());
         this.assertLargeBarSpacing(tmpController, 13);
         this.assertLargeBarSpacing(tmpController, 14);
     }
@@ -238,7 +239,7 @@ public class HistogramViewControllerTest {
      */
     @Test
     public void calculateXAxisUpperBoundWithSpaceForLabelsCharacterizationTest() throws Exception {
-        HistogramViewController tmpController = new HistogramViewController(Configuration.getInstance());
+        HistogramViewController tmpController = new HistogramViewController(Configuration.getInstance(), new SettingsContainer());
         //max=95, tick=10: tickNumber=round(9.5)=10; 100 > 95 (true branch) -> 100 + 10 = 110
         Assertions.assertEquals(110, tmpController.calculateXAxisUpperBoundWithSpaceForLabels(95, 10));
         //max=100, tick=10: tickNumber=round(10.0)=10; 100 > 100 is false (else branch) -> 100 + 2*10 = 120
@@ -254,7 +255,7 @@ public class HistogramViewControllerTest {
      */
     @Test
     public void calculateNiceAxisTickUnitCharacterizationTest() throws Exception {
-        HistogramViewController tmpController = new HistogramViewController(Configuration.getInstance());
+        HistogramViewController tmpController = new HistogramViewController(Configuration.getInstance(), new SettingsContainer());
         //first digit <= 5 -> round up to the next multiple of the leading power of ten
         Assertions.assertEquals(400, tmpController.calculateNiceAxisTickUnit(356));
         //first digit <= 5 and already a round multiple -> unchanged
@@ -275,7 +276,7 @@ public class HistogramViewControllerTest {
      */
     @Test
     public void getBarWidthOptionEnumConstantFromDisplayNameCharacterizationTest() throws Exception {
-        HistogramViewController tmpController = new HistogramViewController(Configuration.getInstance());
+        HistogramViewController tmpController = new HistogramViewController(Configuration.getInstance(), new SettingsContainer());
         Assertions.assertEquals(HistogramViewController.DEFAULT_BAR_WIDTH,
                 tmpController.getBarWidthOptionEnumConstantFromDisplayName(null));
         Assertions.assertEquals(HistogramViewController.DEFAULT_BAR_WIDTH,
@@ -298,7 +299,7 @@ public class HistogramViewControllerTest {
      */
     @Test
     public void getFrequencyOptionEnumConstantFromDisplayNameCharacterizationTest() throws Exception {
-        HistogramViewController tmpController = new HistogramViewController(Configuration.getInstance());
+        HistogramViewController tmpController = new HistogramViewController(Configuration.getInstance(), new SettingsContainer());
         Assertions.assertEquals(HistogramViewController.DEFAULT_DISPLAY_FREQUENCY,
                 tmpController.getFrequencyOptionEnumConstantFromDisplayName(null));
         Assertions.assertEquals(HistogramViewController.DEFAULT_DISPLAY_FREQUENCY,
@@ -323,7 +324,7 @@ public class HistogramViewControllerTest {
      */
     @Test
     public void abbreviateSmilesForDisplayCharacterizationTest() throws Exception {
-        HistogramViewController tmpController = new HistogramViewController(Configuration.getInstance());
+        HistogramViewController tmpController = new HistogramViewController(Configuration.getInstance(), new SettingsContainer());
         //too-long branch: length 5 > max 3 -> localized placeholder + " (" + index + ")"
         String tmpExpectedTooLong = Message.get("HistogramView.smilesTooLong") + " (" + 12 + ")";
         Assertions.assertEquals(tmpExpectedTooLong, tmpController.abbreviateSmilesForDisplay("CCCCC", 3, 12));
@@ -345,7 +346,7 @@ public class HistogramViewControllerTest {
      */
     @Test
     public void headlessViewToolMembersTest() throws Exception {
-        HistogramViewController tmpController = new HistogramViewController(Configuration.getInstance());
+        HistogramViewController tmpController = new HistogramViewController(Configuration.getInstance(), new SettingsContainer());
         List<Property<?>> tmpSettings = tmpController.settingsProperties();
         Assertions.assertNotNull(tmpSettings);
         Assertions.assertEquals(8, tmpSettings.size());

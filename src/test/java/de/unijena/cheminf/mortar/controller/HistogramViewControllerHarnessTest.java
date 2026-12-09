@@ -29,6 +29,7 @@ import de.unijena.cheminf.mortar.configuration.Configuration;
 import de.unijena.cheminf.mortar.gui.views.HistogramView;
 import de.unijena.cheminf.mortar.message.Message;
 import de.unijena.cheminf.mortar.model.data.FragmentDataModel;
+import de.unijena.cheminf.mortar.model.settings.SettingsContainer;
 import de.unijena.cheminf.mortar.model.util.TestUtil;
 
 import javafx.event.Event;
@@ -107,7 +108,7 @@ public class HistogramViewControllerHarnessTest extends AbstractFxTestCase {
     @Test
     public void openBuildsChartAndCloseButtonClosesTest() throws Exception {
         List<FragmentDataModel> tmpFragments = HistogramViewControllerHarnessTest.buildFragments(5);
-        HistogramViewController tmpController = new HistogramViewController(Configuration.getInstance());
+        HistogramViewController tmpController = new HistogramViewController(Configuration.getInstance(), new SettingsContainer());
         this.openHistogram(tmpController, tmpFragments);
         try {
             HistogramView tmpView = (HistogramView) TestUtil.getField(tmpController, "histogramView");
@@ -142,7 +143,7 @@ public class HistogramViewControllerHarnessTest extends AbstractFxTestCase {
     @Test
     public void applyAndSettingListenersRebuildChartThenCloseRequestTest() throws Exception {
         List<FragmentDataModel> tmpFragments = HistogramViewControllerHarnessTest.buildFragments(5);
-        HistogramViewController tmpController = new HistogramViewController(Configuration.getInstance());
+        HistogramViewController tmpController = new HistogramViewController(Configuration.getInstance(), new SettingsContainer());
         this.openHistogram(tmpController, tmpFragments);
         try {
             HistogramView tmpView = (HistogramView) TestUtil.getField(tmpController, "histogramView");
@@ -197,7 +198,7 @@ public class HistogramViewControllerHarnessTest extends AbstractFxTestCase {
     @Test
     public void applyWithTooManyFragmentsHitsWarningBranchTest() throws Exception {
         List<FragmentDataModel> tmpFragments = HistogramViewControllerHarnessTest.buildFragments(5);
-        HistogramViewController tmpController = new HistogramViewController(Configuration.getInstance());
+        HistogramViewController tmpController = new HistogramViewController(Configuration.getInstance(), new SettingsContainer());
         this.openHistogram(tmpController, tmpFragments);
         try {
             HistogramView tmpView = (HistogramView) TestUtil.getField(tmpController, "histogramView");
@@ -252,14 +253,14 @@ public class HistogramViewControllerHarnessTest extends AbstractFxTestCase {
         AtomicBoolean tmpNullStageThrew = new AtomicBoolean(false);
         AtomicBoolean tmpNullListThrew = new AtomicBoolean(false);
         AbstractFxTestCase.runAndWait(() -> {
-            HistogramViewController tmpController = new HistogramViewController(tmpConfiguration);
+            HistogramViewController tmpController = new HistogramViewController(tmpConfiguration, new SettingsContainer());
             try {
-                tmpController.openHistogramView(null, tmpFragments);
+                tmpController.openHistogramView(null, tmpFragments, "Test fragmentation");
             } catch (NullPointerException anException) {
                 tmpNullStageThrew.set(true);
             }
             try {
-                tmpController.openHistogramView(FxTestUtil.newOffscreenStage(), null);
+                tmpController.openHistogramView(FxTestUtil.newOffscreenStage(), null, "Test fragmentation");
             } catch (NullPointerException anException) {
                 tmpNullListThrew.set(true);
             }
@@ -317,7 +318,7 @@ public class HistogramViewControllerHarnessTest extends AbstractFxTestCase {
      * @throws Exception if anything goes wrong on the FX thread
      */
     private void openHistogram(HistogramViewController aController, List<FragmentDataModel> aFragments) throws Exception {
-        AbstractFxTestCase.runAndWait(() -> aController.openHistogramView(FxTestUtil.newOffscreenStage(), aFragments));
+        AbstractFxTestCase.runAndWait(() -> aController.openHistogramView(FxTestUtil.newOffscreenStage(), aFragments, "Test fragmentation"));
         AbstractFxTestCase.waitForFxEvents();
     }
     //

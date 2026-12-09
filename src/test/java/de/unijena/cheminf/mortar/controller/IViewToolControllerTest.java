@@ -71,7 +71,7 @@ public class IViewToolControllerTest extends AbstractFxTestCase {
     @Test
     public void bothImplementorsHonourSharedContractTest() throws Exception {
         IViewToolController tmpOverview = new OverviewViewController(Configuration.getInstance(), new SettingsContainer());
-        IViewToolController tmpHistogram = new HistogramViewController(Configuration.getInstance());
+        IViewToolController tmpHistogram = new HistogramViewController(Configuration.getInstance(), new SettingsContainer());
         Assertions.assertNotNull(tmpOverview.settingsProperties());
         Assertions.assertNotNull(tmpHistogram.settingsProperties());
         Assertions.assertFalse(tmpOverview.getViewToolNameForDisplay().isBlank());
@@ -90,7 +90,7 @@ public class IViewToolControllerTest extends AbstractFxTestCase {
     @Test
     public void canBeUsedOnTabDiffersPerImplementorTest() throws Exception {
         IViewToolController tmpOverview = new OverviewViewController(Configuration.getInstance(), new SettingsContainer());
-        IViewToolController tmpHistogram = new HistogramViewController(Configuration.getInstance());
+        IViewToolController tmpHistogram = new HistogramViewController(Configuration.getInstance(), new SettingsContainer());
         Assertions.assertTrue(tmpOverview.canBeUsedOnTab(TabNames.MOLECULES));
         Assertions.assertTrue(tmpOverview.canBeUsedOnTab(TabNames.FRAGMENTS));
         Assertions.assertFalse(tmpOverview.canBeUsedOnTab(TabNames.ITEMIZATION));

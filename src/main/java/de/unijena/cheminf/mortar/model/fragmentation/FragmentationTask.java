@@ -36,10 +36,10 @@ import org.openscience.cdk.interfaces.IAtomContainer;
 
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.Callable;
-import java.util.concurrent.locks.ReentrantLock;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
@@ -52,11 +52,6 @@ import java.util.logging.Logger;
  */
 public class FragmentationTask implements Callable<FragmentationTaskResult> {
     //<editor-fold desc="private static final class constants" defaultstate="collapsed">
-    /**
-     * Lock to be used when updating the shared fragmentsHashTable. Needs to be static to be shared between all task
-     * objects.
-     */
-    private static final ReentrantLock LOCK = new ReentrantLock(true);
     /**
      * Logger of this class.
      */
@@ -110,10 +105,14 @@ public class FragmentationTask implements Callable<FragmentationTaskResult> {
     }
     //
     /**
-     * Applies the IMoleculeFragmenter.fragment(IAtomContainer container) method on all given
-     * molecules and counts the occurring exceptions.
+     * Applies the IMoleculeFragmenter.fragmentMolecule(IAtomContainer aMolecule) method on all given molecules,
+     * stores the results on the molecules and in the shared fragments map, and counts the outcomes. Every molecule
+     * receives a (possibly empty) fragment list and frequency map for this fragmentation and is counted in exactly
+     * one of the molecule counters of the returned result, unless the task is interrupted (the remaining molecules
+     * are then left untouched) or terminates abnormally, e.g. because of an Error like an OutOfMemoryError.
      *
-     * @return the number of occurred exceptions
+     * @return counters of the fragmentation outcomes (see {@link FragmentationTaskResult}), or null if the thread was
+     *         interrupted
      * @throws Exception if unable to compute a result (copied from doc in Callable interface)
      */
     @Override
@@ -126,6 +125,11 @@ public class FragmentationTask implements Callable<FragmentationTaskResult> {
         int tmpFragmentFailedSmilesGenerationCounter = 0;
         int tmpUnexpectedExceptionsCounter = 0;
         for (MoleculeDataModel tmpMolecule : this.moleculesList) {
+            // checked at the start of every iteration, so that the various "continue" statements below cannot skip it
+            if (Thread.currentThread().isInterrupted()) {
+                FragmentationTask.LOGGER.log(Level.INFO, "Thread interrupted");
+                return null;
+            }
             try {
                 IAtomContainer tmpAtomContainer;
                 try {
@@ -133,14 +137,15 @@ public class FragmentationTask implements Callable<FragmentationTaskResult> {
                 }
                 catch(CDKException anException) {
                     tmpMoleculeFailedGetAtomContainerCounter++;
-                    Logger.getLogger(MoleculeDataModel.class.getName()).log(
+                    FragmentationTask.LOGGER.log(
                             Level.SEVERE, String.format("%s Molecule name: %s", anException.toString(), tmpMolecule.getName()), anException);
+                    // like in all other cases, the molecule gets empty results for this fragmentation
+                    this.storeEmptyResults(tmpMolecule);
                     continue;
                 }
                 //returns true if the molecule cannot be fragmented, so it gets empty lists and maps for this fragmentation
                 if (this.fragmenter.shouldBeFiltered(tmpAtomContainer)) {
-                    tmpMolecule.getAllFragments().put(this.fragmentationName, new ArrayList<>(0));
-                    tmpMolecule.getFragmentFrequencies().put(this.fragmentationName, new HashMap<>(0));
+                    this.storeEmptyResults(tmpMolecule);
                     tmpFilteredMoleculesCounter++;
                     continue;
                 }
@@ -154,52 +159,64 @@ public class FragmentationTask implements Callable<FragmentationTaskResult> {
                 catch (NullPointerException | IllegalArgumentException | CloneNotSupportedException anException) {
                     FragmentationTask.LOGGER.log(Level.SEVERE, anException.toString(), anException);
                     tmpExceptionsCounter++;
-                    tmpMolecule.getAllFragments().put(this.fragmentationName, new ArrayList<>(0));
-                    tmpMolecule.getFragmentFrequencies().put(this.fragmentationName, new HashMap<>(0));
+                    this.storeEmptyResults(tmpMolecule);
                     continue;
                 }
                 if (tmpFragmentsList.isEmpty()) {
-                    tmpMolecule.getAllFragments().put(this.fragmentationName, new ArrayList<>(0));
-                    tmpMolecule.getFragmentFrequencies().put(this.fragmentationName, new HashMap<>(0));
+                    this.storeEmptyResults(tmpMolecule);
                     tmpMoleculeProducedNoFragmentsCounter++;
                     continue;
-                } else {
-                    tmpMoleculeProducedFragmentsCounter++;
                 }
-                // list of all fragments for this molecule
-                List<FragmentDataModel> tmpFragmentsOfMolList = new ArrayList<>(tmpFragmentsList.size());
+                int tmpInitialCapacity = CollectionUtil.calculateInitialHashCollectionCapacity(tmpFragmentsList.size());
+                // phase 1: everything that can fail (SMILES generation, data model creation) only touches local
+                // collections, so that a molecule whose processing throws leaves no traces in the fragments shared by
+                // all molecules (frequencies, parent molecules) that would disagree with its own empty result
+                // candidate data model per distinct fragment SMILES of this molecule, in order of first occurrence
+                LinkedHashMap<String, FragmentDataModel> tmpNewFragmentsOfMolMap = new LinkedHashMap<>(tmpInitialCapacity);
                 // map of the frequency with which this molecule contains a specific fragment
-                HashMap<String, Integer> tmpFragmentFrequenciesOfMoleculeMap = new HashMap<>(CollectionUtil.calculateInitialHashCollectionCapacity(tmpFragmentsList.size()));
-                // iterate through list of resulting fragments
+                HashMap<String, Integer> tmpFragmentFrequenciesOfMoleculeMap = new HashMap<>(tmpInitialCapacity);
                 for (IAtomContainer tmpFragment : tmpFragmentsList) {
                     String tmpSmiles = ChemUtil.createUniqueSmiles(tmpFragment, this.isStereochemistryRegarded);
                     if (tmpSmiles == null) {
                         tmpFragmentFailedSmilesGenerationCounter++;
                         continue;
                     }
-                    // create new FragmentDataModel
-                    FragmentDataModel tmpNewFragmentDataModel =  new FragmentDataModel(tmpSmiles, tmpFragment.getTitle(), tmpFragment.getProperties());
-                    // putIfAbsent returns null if key is not present in the map, else previous value associated with this key
-                    // operation must be atomic (HashMap) or synchronised (HashTable); we are currently using ConcurrentHashMap
-                    FragmentDataModel tmpFragmentDataModel = this.fragmentsHashTable.putIfAbsent(tmpSmiles,  tmpNewFragmentDataModel);
+                    //the data model is only created for the first occurrence of a SMILES code in this molecule
+                    tmpNewFragmentsOfMolMap.computeIfAbsent(tmpSmiles,
+                            aSmiles -> new FragmentDataModel(aSmiles, tmpFragment.getTitle(), tmpFragment.getProperties()));
+                    tmpFragmentFrequenciesOfMoleculeMap.merge(tmpSmiles, 1, Integer::sum);
+                }
+                // if SMILES generation failed for all fragments, the molecule effectively produced no fragments
+                if (tmpNewFragmentsOfMolMap.isEmpty()) {
+                    this.storeEmptyResults(tmpMolecule);
+                    tmpMoleculeProducedNoFragmentsCounter++;
+                    continue;
+                }
+                // phase 2: register the fragments in the shared map and update their counts; these operations do not
+                // fail in practice, so the shared state stays consistent with this molecule's results
+                List<FragmentDataModel> tmpFragmentsOfMolList = new ArrayList<>(tmpNewFragmentsOfMolMap.size());
+                for (Map.Entry<String, FragmentDataModel> tmpEntry : tmpNewFragmentsOfMolMap.entrySet()) {
+                    String tmpSmiles = tmpEntry.getKey();
+                    // putIfAbsent returns null if key is not present in the map, else previous value associated with
+                    // this key; operation is atomic because we are currently using a ConcurrentHashMap
+                    FragmentDataModel tmpFragmentDataModel = this.fragmentsHashTable.putIfAbsent(tmpSmiles, tmpEntry.getValue());
                     if (tmpFragmentDataModel == null) {
-                        tmpFragmentDataModel = tmpNewFragmentDataModel;
+                        tmpFragmentDataModel = tmpEntry.getValue();
                     }
-                    // increment the absolute frequency of this fragment - operation is atomic!
-                    tmpFragmentDataModel.incrementAbsoluteFrequency();
+                    // increase the absolute frequency of this fragment by its number of occurrences - operation is atomic!
+                    int tmpFrequencyInMolecule = tmpFragmentFrequenciesOfMoleculeMap.get(tmpSmiles);
+                    tmpFragmentDataModel.increaseAbsoluteFrequency(tmpFrequencyInMolecule);
+                    // increment molecule frequency of this fragment - operation is atomic!
+                    tmpFragmentDataModel.incrementMoleculeFrequency();
                     // add the initial molecule as a parent molecule
                     tmpFragmentDataModel.getParentMolecules().add(tmpMolecule);
-                    if (tmpFragmentsOfMolList.contains(tmpFragmentDataModel)) {
-                        tmpFragmentFrequenciesOfMoleculeMap.replace(tmpSmiles, tmpFragmentFrequenciesOfMoleculeMap.get(tmpSmiles) + 1);
-                    } else {
-                        // increment molecule frequency of this fragment - operation is atomic!
-                        tmpFragmentDataModel.incrementMoleculeFrequency();
-                        tmpFragmentsOfMolList.add(tmpFragmentDataModel);
-                        tmpFragmentFrequenciesOfMoleculeMap.put(tmpSmiles, 1);
-                    }
+                    tmpFragmentsOfMolList.add(tmpFragmentDataModel);
                 }
                 tmpMolecule.getFragmentFrequencies().put(this.fragmentationName, tmpFragmentFrequenciesOfMoleculeMap);
                 tmpMolecule.getAllFragments().put(this.fragmentationName, tmpFragmentsOfMolList);
+                // counted only after the results have been stored, so that a molecule whose result processing throws
+                // is counted as an unexpected exception only and not additionally as having produced fragments
+                tmpMoleculeProducedFragmentsCounter++;
             } catch (Exception anException) {
                 tmpUnexpectedExceptionsCounter++;
                 FragmentationTask.LOGGER.log(Level.SEVERE, String.format("Exception while fragmenting molecule with name: %s", tmpMolecule.getName()), anException);
@@ -209,10 +226,6 @@ public class FragmentationTask implements Callable<FragmentationTaskResult> {
                 if (tmpMolecule.getFragmentFrequencies() != null && !tmpMolecule.getFragmentFrequencies().containsKey(this.fragmentationName)) {
                     tmpMolecule.getFragmentFrequencies().put(this.fragmentationName, new HashMap<>(0));
                 }
-            }
-            if (Thread.currentThread().isInterrupted()) {
-                FragmentationTask.LOGGER.log(Level.INFO, "Thread interrupted");
-                return null;
             }
         }
         return new FragmentationTaskResult(
@@ -224,5 +237,17 @@ public class FragmentationTask implements Callable<FragmentationTaskResult> {
                 tmpFragmentFailedSmilesGenerationCounter,
                 tmpUnexpectedExceptionsCounter
         );
+    }
+    //
+    /**
+     * Stores an empty fragment list and an empty fragment frequency map under this fragmentation's name on the given
+     * molecule, so that it is marked as having undergone this fragmentation and later accesses to its results for
+     * this fragmentation do not return null.
+     *
+     * @param aMolecule the molecule that gets empty results for this fragmentation
+     */
+    private void storeEmptyResults(MoleculeDataModel aMolecule) {
+        aMolecule.getAllFragments().put(this.fragmentationName, new ArrayList<>(0));
+        aMolecule.getFragmentFrequencies().put(this.fragmentationName, new HashMap<>(0));
     }
 }

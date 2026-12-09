@@ -59,6 +59,8 @@ dependencies {
     implementation(libs.cdkStandard)
     implementation(libs.cdkValencycheck)
     implementation(libs.cdkFragment)
+    // not used directly, aligns the cdk-cip version MolWURCS brings along (2.10) with the other CDK modules
+    runtimeOnly(libs.cdkCip)
     implementation(libs.cdkScaffold)
     //</editor-fold>
     implementation(libs.molWURCS)

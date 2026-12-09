@@ -31,6 +31,7 @@ import org.gradle.api.Project
 
 import java.io.File
 import java.net.URI
+import java.security.MessageDigest
 import java.util.zip.ZipInputStream
 
 /**
@@ -78,6 +79,25 @@ object DeployUtil {
             throw RuntimeException("Failed to download file from $anUrl to ${aTarget.absolutePath}", anException)
         }
     }
+
+    /**
+     * Computes the SHA-256 checksum of the given file, e.g. to verify a download against a published checksum.
+     *
+     * @param aFile the file to compute the checksum of
+     * @return the checksum as lower-case hexadecimal string
+     */
+    fun sha256(aFile: File): String {
+        val tmpDigest = MessageDigest.getInstance("SHA-256")
+        aFile.inputStream().use { tmpInput ->
+            val tmpBuffer = ByteArray(DEFAULT_BUFFER_SIZE)
+            var tmpRead = tmpInput.read(tmpBuffer)
+            while (tmpRead >= 0) {
+                tmpDigest.update(tmpBuffer, 0, tmpRead)
+                tmpRead = tmpInput.read(tmpBuffer)
+            }
+        }
+        return tmpDigest.digest().joinToString("") { "%02x".format(it) }
+    }
     //</editor-fold>
     //
     //<editor-fold desc="filesystem utilities">
@@ -87,18 +107,24 @@ object DeployUtil {
      * Iterates through each entry in the ZIP file, creating directories as needed,
      * and writes file entries to the target location, preserving the directory structure.
      *
-     * Note: No checks are performed!
+     * Entries whose path would resolve outside of the target directory (e.g. `../evil.bat`, "zip slip") are rejected,
+     * so a malformed or manipulated ZIP file cannot write anywhere else.
      *
      * @param aZipFile the ZIP file to extract
      * @param aTargetDir the directory where the contents will be extracted
-     * @throws RuntimeException if the extraction fails, providing a message with the ZIP file and target directory paths
+     * @throws RuntimeException if the extraction fails or an entry points outside of the target directory, providing a
+     *     message with the ZIP file and target directory paths
      */
     fun extractZip(aZipFile: File, aTargetDir: File): Unit {
         try {
+            val tmpTargetPath = aTargetDir.canonicalFile.toPath()
             ZipInputStream(aZipFile.inputStream()).use { zipStream ->
                 var entry = zipStream.nextEntry
                 while (entry != null) {
                     val entryFile = File(aTargetDir, entry.name)
+                    check(entryFile.canonicalFile.toPath().startsWith(tmpTargetPath)) {
+                        "ZIP entry ${entry.name} points outside of the target directory"
+                    }
 
                     if (entry.isDirectory) {
                         entryFile.mkdirs()
@@ -133,6 +159,37 @@ object DeployUtil {
     fun copyDir(aSource: File, aDestination: File): Unit {
             try {
                 if (aSource.exists()) aSource.copyRecursively(aDestination, true)
+            } catch (anException: Exception) {
+                // Rethrow as a RuntimeException to abort the Gradle build in a controlled manner
+                throw RuntimeException("Failed to copy directory from ${aSource.absolutePath} to ${aDestination.absolutePath}", anException)
+            }
+        }
+
+    /**
+     * Copies the contents of the source directory to the destination directory recursively, copying only the files
+     * accepted by the given filter. Directories are always traversed; the filter is consulted for files only.
+     *
+     * Notes:
+     *  - Existing files in the destination will be overwritten.
+     *  - No checks are performed!
+     *
+     * @param aSource the source directory to copy from
+     * @param aDestination the destination directory to copy to
+     * @param aFileFilter predicate deciding whether a given file is copied
+     * @throws RuntimeException if the copy operation fails, providing a message with the source and destination paths
+     */
+    fun copyDir(aSource: File, aDestination: File, aFileFilter: (File) -> Boolean): Unit {
+            try {
+                if (!aSource.exists()) return
+                aSource.walkTopDown().forEach { tmpFile ->
+                    val tmpTarget = File(aDestination, tmpFile.toRelativeString(aSource))
+                    if (tmpFile.isDirectory) {
+                        tmpTarget.mkdirs()
+                    } else if (aFileFilter(tmpFile)) {
+                        tmpTarget.parentFile?.mkdirs()
+                        tmpFile.copyTo(tmpTarget, true)
+                    }
+                }
             } catch (anException: Exception) {
                 // Rethrow as a RuntimeException to abort the Gradle build in a controlled manner
                 throw RuntimeException("Failed to copy directory from ${aSource.absolutePath} to ${aDestination.absolutePath}", anException)

@@ -2,8 +2,8 @@
 # libraries
 junit-version = "5.11.4"
 mockito-version = "5.18.0"
-cdk-version = "2.13"
-cdkScaffold-version = "2.13"
+cdk-version = "2.14.1"
+cdkScaffold-version = "2.14"
 javafx-version = "21.0.1"
 openpdf-version = "2.0.3"
 jacoco = "0.8.15"
@@ -31,6 +31,7 @@ cdkInchi = { group = "org.openscience.cdk", name = "cdk-inchi", version.ref = "c
 cdkStandard = { group = "org.openscience.cdk", name = "cdk-standard", version.ref = "cdk-version" }
 cdkValencycheck = { group = "org.openscience.cdk", name = "cdk-valencycheck", version.ref = "cdk-version" }
 cdkFragment = { group = "org.openscience.cdk", name = "cdk-fragment", version.ref = "cdk-version" }
+cdkCip = { group = "org.openscience.cdk", name = "cdk-cip", version.ref = "cdk-version" }
 cdkScaffold = { group = "org.openscience.cdk", name = "cdk-scaffold", version.ref = "cdkScaffold-version" }
 
 molWURCS = { group = "org.glycoinfo", name = "MolWURCS", version = "0.12.1" }

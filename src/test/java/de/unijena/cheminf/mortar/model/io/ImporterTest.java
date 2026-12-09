@@ -36,11 +36,11 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
-import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.openscience.cdk.Atom;
 import org.openscience.cdk.AtomContainer;
 import org.openscience.cdk.AtomContainerSet;
+import org.openscience.cdk.exception.CDKException;
 import org.openscience.cdk.interfaces.IAtom;
 import org.openscience.cdk.interfaces.IAtomContainer;
 import org.openscience.cdk.interfaces.IAtomContainerSet;
@@ -52,17 +52,23 @@ import org.openscience.cdk.smiles.SmilesParser;
 
 import java.io.File;
 import java.io.FileReader;
+import java.io.IOException;
 import java.lang.reflect.Method;
 import java.net.URL;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
+import java.util.ArrayList;
+import java.util.EnumMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
+import java.util.logging.Handler;
 import java.util.logging.Level;
 import java.util.logging.LogRecord;
+import java.util.logging.Logger;
 import java.util.stream.Stream;
 
 /**
@@ -144,6 +150,232 @@ public class ImporterTest extends Importer {
         Assertions.assertEquals("CCCCC(C)CCC", smiGen.create(tmpMolecule));
     }
     /**
+     * Test importing an SD file with three entries and testing whether the import progress is reported for counting
+     * the entries (total unknown) and for importing them, finally reaching the total number of entries.
+     *
+     * @throws Exception if anything goes wrong
+     */
+    @Test
+    public void testImportProgressReachesTotalForSDFile() throws Exception {
+        URL tmpURL = this.getClass().getResource("ChEBI_three_entries.sdf");
+        File tmpResourceFile = Paths.get(tmpURL.toURI()).toFile();
+        Importer tmpImporter = new Importer(new SettingsContainer());
+        Map<Importer.ImportPhase, int[]> tmpLastProgressMap = new EnumMap<>(Importer.ImportPhase.class);
+        tmpImporter.setProgressListener((aPhase, aProcessedCount, aTotalCount) ->
+                tmpLastProgressMap.put(aPhase, new int[]{aProcessedCount, aTotalCount}));
+        tmpImporter.importMoleculeFile(tmpResourceFile, false, true, false);
+        Assertions.assertEquals(Set.of(Importer.ImportPhase.COUNTING, Importer.ImportPhase.IMPORTING), tmpLastProgressMap.keySet());
+        Assertions.assertArrayEquals(new int[]{3, -1}, tmpLastProgressMap.get(Importer.ImportPhase.COUNTING));
+        Assertions.assertArrayEquals(new int[]{3, 3}, tmpLastProgressMap.get(Importer.ImportPhase.IMPORTING));
+    }
+    /**
+     * Test importing an SD file whose last entry is not closed by the record delimiter "$$$$" and testing whether the
+     * reported import progress never exceeds the reported total, although counting the delimiters yields one entry less.
+     *
+     * @throws Exception if anything goes wrong
+     */
+    @Test
+    public void testImportProgressStaysWithinTotalForSDFileWithoutFinalDelimiter() throws Exception {
+        List<int[]> tmpImportProgressList = this.collectImportProgress("ChEBI_three_entries_no_final_delimiter.sdf");
+        Assertions.assertFalse(tmpImportProgressList.isEmpty());
+        for (int[] tmpProgress : tmpImportProgressList) {
+            Assertions.assertTrue(tmpProgress[0] <= tmpProgress[1],
+                    String.format("Reported progress %d exceeds total %d", tmpProgress[0], tmpProgress[1]));
+        }
+        Assertions.assertArrayEquals(new int[]{3, 3}, tmpImportProgressList.getLast());
+    }
+    /**
+     * Test importing a SMILES file with a headline and five lines, two of them with invalid SMILES codes, and testing
+     * whether the import progress counts all five lines, never exceeds the total, and finally reaches it.
+     *
+     * @throws Exception if anything goes wrong
+     */
+    @Test
+    public void testImportProgressReachesTotalForSMILESFileWithInvalidLines() throws Exception {
+        List<int[]> tmpImportProgressList = this.collectImportProgress("SMILESTestFileThree.txt");
+        Assertions.assertFalse(tmpImportProgressList.isEmpty());
+        for (int[] tmpProgress : tmpImportProgressList) {
+            Assertions.assertTrue(tmpProgress[0] <= tmpProgress[1],
+                    String.format("Reported progress %d exceeds total %d", tmpProgress[0], tmpProgress[1]));
+        }
+        Assertions.assertArrayEquals(new int[]{5, 5}, tmpImportProgressList.getLast());
+    }
+    /**
+     * Test importing an SD file with default settings and testing the names and unique SMILES codes of the resulting
+     * data models, including a generic structure with pseudo atoms.
+     *
+     * @throws Exception if anything goes wrong
+     */
+    @Test
+    public void testImportedNamesAndSmilesOfSDFile() throws Exception {
+        List<MoleculeDataModel> tmpMolecules = this.importTestResource("ChEBI_three_entries.sdf");
+        Assertions.assertEquals(List.of("(-)-epicatechin", "(1S,4R)-fenchone", "1-alkyl-2-acylglycerol"),
+                tmpMolecules.stream().map(MoleculeDataModel::getName).toList());
+        Assertions.assertEquals(List.of(
+                "C1=CC(=C(C=C1[C@@H]2[C@@H](CC3=C(C=C(C=C3O2)O)O)O)O)O",
+                "CC1(C)[C@@H]2CC[C@@](C)(C2)C1=O",
+                "*OCC(OC(*)=O)CO"),
+                tmpMolecules.stream().map(MoleculeDataModel::getUniqueSmiles).toList());
+    }
+    /**
+     * Test importing a SMILES file with a headline, empty lines, and no name column with default settings and testing
+     * the names (file name plus line index) and unique SMILES codes of the resulting data models.
+     *
+     * @throws Exception if anything goes wrong
+     */
+    @Test
+    public void testImportedNamesAndSmilesOfSMILESFileWithEmptyLines() throws Exception {
+        List<MoleculeDataModel> tmpMolecules = this.importTestResource("SMILESTestFileOne.txt");
+        Assertions.assertEquals(List.of("SMILESTestFileOne1", "SMILESTestFileOne3", "SMILESTestFileOne5"),
+                tmpMolecules.stream().map(MoleculeDataModel::getName).toList());
+        Assertions.assertEquals(List.of(
+                "O=C1OC2=CC(=CC(OC3OC(CO)C(O)C(O)C3O)=C2C4=C1CCC4)C",
+                "O=C1C=C(OC=2C1=C(O)C=C(O)C2C(C=3C=CC=CC3)CC(=O)OC)C=4C=CC=CC4",
+                "O=C(NC1OCOC2C1OC(CC(OC)CO)C(C)(C)C2OC)C(O)C3(OC)OC(C)C(C(=C)C3)C"),
+                tmpMolecules.stream().map(MoleculeDataModel::getUniqueSmiles).toList());
+    }
+    /**
+     * Test importing a SMILES file with a headline, a name column, and invalid SMILES codes with default settings and
+     * testing that only the valid lines result in data models with the given names.
+     *
+     * @throws Exception if anything goes wrong
+     */
+    @Test
+    public void testImportedNamesAndSmilesOfSMILESFileWithInvalidLines() throws Exception {
+        List<MoleculeDataModel> tmpMolecules = this.importTestResource("SMILESTestFileThree.txt");
+        Assertions.assertEquals(List.of("tert-Butanol", "Istanbulin A", "Valdiazen"),
+                tmpMolecules.stream().map(MoleculeDataModel::getName).toList());
+        Assertions.assertEquals(List.of(
+                "OC(C)(C)C",
+                "O=C1OC2(O)C(=C1C)CC3(C)C(C(=O)CCC3C)C2",
+                "[O-][N+](=NO)C(CO)C(C)C"),
+                tmpMolecules.stream().map(MoleculeDataModel::getUniqueSmiles).toList());
+    }
+    /**
+     * Test importing a MOL file with default settings and testing the name and unique SMILES code of the resulting
+     * data model.
+     *
+     * @throws Exception if anything goes wrong
+     */
+    @Test
+    public void testImportedNameAndSmilesOfMOLFile() throws Exception {
+        List<MoleculeDataModel> tmpMolecules = this.importTestResource("Mirabilin_B.mol");
+        Assertions.assertEquals(1, tmpMolecules.size());
+        Assertions.assertEquals("Mirabilin B", tmpMolecules.getFirst().getName());
+        Assertions.assertEquals("N=C1N=C2C3=C(N1)CCC3CC(C)C2CCCC", tmpMolecules.getFirst().getUniqueSmiles());
+    }
+    /**
+     * Test importing an SD file with the setting to keep the atom containers in the data models switched on and testing
+     * that the names and unique SMILES codes equal those of the default import and that the atom containers are kept.
+     * The setting is deprecated and its getter always returns false, so it is switched on by overriding the getter.
+     *
+     * @throws Exception if anything goes wrong
+     */
+    @Test
+    @SuppressWarnings("deprecation")
+    public void testImportedNamesAndSmilesOfSDFileWithKeptAtomContainers() throws Exception {
+        URL tmpURL = this.getClass().getResource("ChEBI_three_entries.sdf");
+        File tmpResourceFile = Paths.get(tmpURL.toURI()).toFile();
+        SettingsContainer tmpSettingsContainer = new SettingsContainer() {
+            @Override
+            public boolean getKeepAtomContainerInDataModelSetting() {
+                return true;
+            }
+        };
+        List<MoleculeDataModel> tmpMolecules = new Importer(tmpSettingsContainer).importMoleculeFile(tmpResourceFile, true, true, false);
+        Assertions.assertEquals(List.of("(-)-epicatechin", "(1S,4R)-fenchone", "1-alkyl-2-acylglycerol"),
+                tmpMolecules.stream().map(MoleculeDataModel::getName).toList());
+        Assertions.assertEquals(List.of(
+                "C1=CC(=C(C=C1[C@@H]2[C@@H](CC3=C(C=C(C=C3O2)O)O)O)O)O",
+                "CC1(C)[C@@H]2CC[C@@](C)(C2)C1=O",
+                "*OCC(OC(*)=O)CO"),
+                tmpMolecules.stream().map(MoleculeDataModel::getUniqueSmiles).toList());
+        for (MoleculeDataModel tmpMolecule : tmpMolecules) {
+            Assertions.assertTrue(tmpMolecule.isKeepAtomContainer());
+            //a kept atom container is returned as such instead of being parsed anew from the SMILES code
+            Assertions.assertSame(tmpMolecule.getAtomContainer(), tmpMolecule.getAtomContainer());
+        }
+    }
+    /**
+     * Test importing an SD file whose second of three entries cannot be read and testing that the other two entries
+     * are imported and that the summarising warning counts exactly one failed structure.
+     *
+     * @throws Exception if anything goes wrong
+     */
+    @Test
+    public void testImportOfSDFileWithUnreadableEntry() throws Exception {
+        Logger tmpImporterLogger = Logger.getLogger(Importer.class.getName());
+        List<LogRecord> tmpLogRecordList = new ArrayList<>();
+        Handler tmpLogRecordCollector = new Handler() {
+            @Override
+            public void publish(LogRecord aRecord) {
+                tmpLogRecordList.add(aRecord);
+            }
+            @Override
+            public void flush() {
+                //nothing to flush
+            }
+            @Override
+            public void close() {
+                //nothing to close
+            }
+        };
+        tmpImporterLogger.addHandler(tmpLogRecordCollector);
+        List<MoleculeDataModel> tmpMolecules;
+        try {
+            tmpMolecules = this.importTestResource("ChEBI_three_entries_second_unreadable.sdf");
+        } finally {
+            tmpImporterLogger.removeHandler(tmpLogRecordCollector);
+        }
+        Assertions.assertEquals(List.of("(-)-epicatechin", "1-alkyl-2-acylglycerol"),
+                tmpMolecules.stream().map(MoleculeDataModel::getName).toList());
+        Assertions.assertEquals(List.of(
+                "C1=CC(=C(C=C1[C@@H]2[C@@H](CC3=C(C=C(C=C3O2)O)O)O)O)O",
+                "*OCC(OC(*)=O)CO"),
+                tmpMolecules.stream().map(MoleculeDataModel::getUniqueSmiles).toList());
+        List<LogRecord> tmpFailedImportsRecords = tmpLogRecordList.stream()
+                .filter(aRecord -> aRecord.getMessage().contains("failed for a total of")).toList();
+        Assertions.assertEquals(1, tmpFailedImportsRecords.size());
+        Assertions.assertEquals(1, tmpFailedImportsRecords.getFirst().getParameters()[0]);
+    }
+    /**
+     * Test importing an SD file with a single entry that is not closed by the record delimiter "$$$$", so counting the
+     * delimiters yields 0, and testing that no progress report states a total of 0, which would make the progress
+     * 0 of 0, i.e. undefined. Instead, the total is reported as unknown (-1) until the entry has been read.
+     *
+     * @throws Exception if anything goes wrong
+     */
+    @Test
+    public void testImportProgressNeverReportsZeroTotalForSDFileWithoutAnyDelimiter() throws Exception {
+        URL tmpURL = this.getClass().getResource("ChEBI_one_entry_no_delimiter.sdf");
+        File tmpResourceFile = Paths.get(tmpURL.toURI()).toFile();
+        Importer tmpImporter = new Importer(new SettingsContainer());
+        List<int[]> tmpImportProgressList = new ArrayList<>();
+        tmpImporter.setProgressListener((aPhase, aProcessedCount, aTotalCount) -> {
+            Assertions.assertNotEquals(0, aTotalCount, String.format("Phase %s reported a total of 0", aPhase));
+            if (aPhase == Importer.ImportPhase.IMPORTING) {
+                tmpImportProgressList.add(new int[]{aProcessedCount, aTotalCount});
+            }
+        });
+        tmpImporter.importMoleculeFile(tmpResourceFile, false, true, false);
+        Assertions.assertArrayEquals(new int[]{1, 1}, tmpImportProgressList.getLast());
+    }
+    /**
+     * Test importing a SMILES file that consists of a headline only and testing that the import is rejected as not
+     * being a SMILES file before any progress with a total of 0 (headline excluded) could be reported.
+     *
+     * @throws Exception if anything goes wrong
+     */
+    @Test
+    public void testImportOfSMILESFileWithOnlyHeadlineFailsWithoutReportingZeroTotal() throws Exception {
+        URL tmpURL = this.getClass().getResource("SMILESTestFileHeadlineOnly.txt");
+        File tmpResourceFile = Paths.get(tmpURL.toURI()).toFile();
+        Importer tmpImporter = new Importer(new SettingsContainer());
+        tmpImporter.setProgressListener((aPhase, aProcessedCount, aTotalCount) ->
+                Assertions.assertNotEquals(0, aTotalCount, String.format("Phase %s reported a total of 0", aPhase)));
+        Assertions.assertThrows(IOException.class, () -> tmpImporter.importMoleculeFile(tmpResourceFile, false, true, false));
+    }
+    /**
      * Tests the end-to-end import dispatch for a SMILES (.smi) file. Loading {@code SMILESTestFileTwo.smi} and importing
      * it through {@link Importer#importMoleculeFile(File, boolean, boolean, boolean)} exercises the extension dispatch to
      * {@code importSMILESFile} as well as {@code parse}, {@code findMoleculeName}, and {@code getFileName} transitively.
@@ -164,24 +396,6 @@ public class ImporterTest extends Importer {
             Assertions.assertNotNull(tmpMolecule.getUniqueSmiles());
             Assertions.assertFalse(tmpMolecule.getUniqueSmiles().isBlank());
         }
-    }
-    /**
-     * Tests the end-to-end import dispatch for a single MOL (.mol) file. Loading {@code Mirabilin_B.mol} and importing it
-     * through {@link Importer#importMoleculeFile(File, boolean, boolean, boolean)} exercises the extension dispatch to
-     * {@code importMolFile}. A single molecule with a non-null, non-blank unique SMILES is expected.
-     *
-     * @throws Exception if anything goes wrong
-     */
-    @Test
-    public void testImportMoleculeFileWithMOLFile() throws Exception {
-        URL tmpURL = this.getClass().getResource("Mirabilin_B.mol");
-        File tmpResourceFile = Paths.get(tmpURL.toURI()).toFile();
-        List<MoleculeDataModel> tmpResultList = this.importMoleculeFile(tmpResourceFile, false, true, false);
-        Assertions.assertNotNull(tmpResultList);
-        Assertions.assertEquals(1, tmpResultList.size());
-        Assertions.assertNotNull(tmpResultList.get(0).getUniqueSmiles());
-        Assertions.assertFalse(tmpResultList.get(0).getUniqueSmiles().isBlank());
-        Assertions.assertEquals("Mirabilin_B.mol", this.getFileName());
     }
     /**
      * Tests the end-to-end import dispatch for a multi-record SD (.sdf) file. Loading {@code MultiRecord.sdf} and
@@ -311,54 +525,6 @@ public class ImporterTest extends Importer {
         Assertions.assertEquals("UnnamedMol", tmpResultList.get(0).getName());
     }
     /**
-     * Tests the import of an SD file that contains a deliberately broken record between two valid records. Loading
-     * {@code SDFwithError.sdf} exercises the erroneous-entry skip path of {@code importSDFile}: the iterating reader skips
-     * the broken record (logging it) and continues, so the failed-import-count branch is reached. The two valid records
-     * must still be imported.
-     *
-     * @throws Exception if anything goes wrong
-     */
-    @Test
-    public void testImportMoleculeFileWithErroneousSDFile() throws Exception {
-        URL tmpURL = this.getClass().getResource("SDFwithError.sdf");
-        File tmpResourceFile = Paths.get(tmpURL.toURI()).toFile();
-        List<MoleculeDataModel> tmpResultList = this.importMoleculeFile(tmpResourceFile, false, true, false);
-        Assertions.assertNotNull(tmpResultList);
-        Assertions.assertEquals(2, tmpResultList.size());
-        Assertions.assertEquals("SDFwithError.sdf", this.getFileName());
-    }
-    /**
-     * Tests the {@code parse} branch that keeps the atom container inside the data model. The
-     * {@code keepAtomContainerInDataModelSetting} is a deprecated dummy whose getter always returns false (its setter is
-     * a no-op), so the branch cannot be reached through the public setter; a settings container whose getter is
-     * overridden to return true is used instead. {@code parse} then constructs the MoleculeDataModel from the atom
-     * container directly (rather than from the SMILES string). The import must still produce the expected number of
-     * molecules with valid unique SMILES, and every model must report that it keeps its atom container.
-     *
-     * @throws Exception if anything goes wrong
-     */
-    @Test
-    @SuppressWarnings("deprecation")
-    public void testImportMoleculeFileKeepingAtomContainerInDataModel() throws Exception {
-        SettingsContainer tmpSettingsContainer = new SettingsContainer() {
-            @Override
-            public boolean getKeepAtomContainerInDataModelSetting() {
-                return true;
-            }
-        };
-        Importer tmpImporter = new Importer(tmpSettingsContainer);
-        URL tmpURL = this.getClass().getResource("SMILESTestFileTwo.smi");
-        File tmpResourceFile = Paths.get(tmpURL.toURI()).toFile();
-        List<MoleculeDataModel> tmpResultList = tmpImporter.importMoleculeFile(tmpResourceFile, false, true, false);
-        Assertions.assertNotNull(tmpResultList);
-        Assertions.assertEquals(5, tmpResultList.size());
-        for (MoleculeDataModel tmpMolecule : tmpResultList) {
-            Assertions.assertNotNull(tmpMolecule.getUniqueSmiles());
-            Assertions.assertFalse(tmpMolecule.getUniqueSmiles().isBlank());
-            Assertions.assertTrue(tmpMolecule.isKeepAtomContainer());
-        }
-    }
-    /**
      * Tests the early-return branch of {@link Importer#preprocessMoleculeSet(IAtomContainerSet, boolean)} that is reached
      * when the given molecule set is empty: the method returns immediately without processing. The set must remain empty
      * and no exception must be thrown.
@@ -421,23 +587,6 @@ public class ImporterTest extends Importer {
         Assertions.assertTrue(tmpRecords.getFirst().getMessage().contains("InvalidAromaticMolecule"));
     }
     /**
-     * Tests the end-to-end import of a SMILES file that contains some unparsable lines mixed with valid SMILES codes.
-     * Loading {@code SmilesWithSomeInvalid.smi} drives the skipped-lines warning path of {@code importSMILESFile}: the
-     * underlying reader skips the invalid lines (incrementing its skipped-lines counter) and the importer logs the
-     * skipped count. The three valid SMILES codes must still be imported.
-     *
-     * @throws Exception if anything goes wrong
-     */
-    @Test
-    public void testImportMoleculeFileWithPartiallyInvalidSmilesFile() throws Exception {
-        URL tmpURL = this.getClass().getResource("SmilesWithSomeInvalid.smi");
-        File tmpResourceFile = Paths.get(tmpURL.toURI()).toFile();
-        List<MoleculeDataModel> tmpResultList = this.importMoleculeFile(tmpResourceFile, false, true, false);
-        Assertions.assertNotNull(tmpResultList);
-        Assertions.assertEquals(3, tmpResultList.size());
-        Assertions.assertEquals("SmilesWithSomeInvalid.smi", this.getFileName());
-    }
-    /**
      * Tests the relaxed-parse fallback path of the SMILES file format detection (via {@code importSMILESFile} ->
      * {@code DynamicSMILESFileReader.detectFormat}). Loading {@code SingleColumnRelaxedSmiles.smi}, whose single-column
      * SMILES codes parse only when kekulization is disabled (they fail the initial kekulization-enabled parse), drives the
@@ -485,53 +634,6 @@ public class ImporterTest extends Importer {
         Assertions.assertEquals("SingleBrokenRecord.sdf", this.getFileName());
     }
     /**
-     * Tests the undeterminable-format branch of {@code importMolFile} (reached via reflection). Loading
-     * {@code UnrecognizedFormat.mol}, whose content is not a recognizable chemistry file format, makes the format factory
-     * return null, so {@code importMolFile} throws a CDKException ("file type could not be determined"). The reflective
-     * invocation wraps that exception in an InvocationTargetException whose cause is the CDKException.
-     *
-     * @throws Exception if anything goes wrong
-     */
-    @Test
-    public void testImportMolFileWithUndeterminableFormatThrows() throws Exception {
-        URL tmpURL = this.getClass().getResource("UnrecognizedFormat.mol");
-        File tmpResourceFile = Paths.get(tmpURL.toURI()).toFile();
-        Method tmpImportMolFile = Importer.class.getDeclaredMethod("importMolFile", File.class);
-        tmpImportMolFile.setAccessible(true);
-        java.lang.reflect.InvocationTargetException tmpThrown = Assertions.assertThrows(
-                java.lang.reflect.InvocationTargetException.class,
-                () -> tmpImportMolFile.invoke(this, tmpResourceFile));
-        Assertions.assertInstanceOf(org.openscience.cdk.exception.CDKException.class, tmpThrown.getCause());
-    }
-    /**
-     * Tests the null/empty-set early-return branch of the private {@code parse} method (reached via reflection). When the
-     * given atom container set is null, {@code parse} returns an empty (non-null) list without iterating.
-     *
-     * @throws Exception if anything goes wrong
-     */
-    @Test
-    public void testParseWithNullSetReturnsEmptyList() throws Exception {
-        Method tmpParse = Importer.class.getDeclaredMethod("parse", IAtomContainerSet.class, boolean.class, boolean.class);
-        tmpParse.setAccessible(true);
-        Object tmpResult = tmpParse.invoke(this, null, false, false);
-        Assertions.assertInstanceOf(List.class, tmpResult);
-        Assertions.assertTrue(((List<?>) tmpResult).isEmpty());
-    }
-    /**
-     * Tests the empty-set early-return branch of the private {@code parse} method (reached via reflection). When the given
-     * atom container set is empty, {@code parse} returns an empty (non-null) list.
-     *
-     * @throws Exception if anything goes wrong
-     */
-    @Test
-    public void testParseWithEmptySetReturnsEmptyList() throws Exception {
-        Method tmpParse = Importer.class.getDeclaredMethod("parse", IAtomContainerSet.class, boolean.class, boolean.class);
-        tmpParse.setAccessible(true);
-        Object tmpResult = tmpParse.invoke(this, new AtomContainerSet(), false, false);
-        Assertions.assertInstanceOf(List.class, tmpResult);
-        Assertions.assertTrue(((List<?>) tmpResult).isEmpty());
-    }
-    /**
      * Tests the branches of the private {@code findMoleculeName} method (reached via reflection) on an atom container
      * built from the given title and properties:
      * <ul>
@@ -574,7 +676,6 @@ public class ImporterTest extends Importer {
         Object tmpResult = this.invokeFindMoleculeName(tmpAtomContainer);
         Assertions.assertEquals(anExpectedName, tmpResult);
     }
-    //
     /**
      * Provides the cases for {@link #testFindMoleculeName}: case name, title (or null), properties, expected name.
      *
@@ -591,7 +692,6 @@ public class ImporterTest extends Importer {
                 Arguments.of("name branch ignores distractor", null,
                         new String[][] {{"Comment", "note"}, {"Molecule_Name", "Glucose"}}, "Glucose"));
     }
-    //
     /**
      * Invokes the private {@code findMoleculeName} method of {@link Importer} on this instance via reflection.
      *
@@ -629,35 +729,183 @@ public class ImporterTest extends Importer {
         Assertions.assertFalse(tmpNameProperty.toString().isBlank());
     }
     /**
-     * Tests the thread-interrupt guards of the private {@code importPDBFile} ("pdb") and {@code importSDFile} ("sdf")
-     * methods (reached via reflection). The current thread is interrupted before the call. In {@code importPDBFile}, after
-     * the PDB file is read the per-atom-container loop hits its {@code if (Thread.currentThread().isInterrupted()) break;}
-     * on the first iteration and adds no molecule; in {@code importSDFile} the
-     * {@code while (!Thread.currentThread().isInterrupted())} loop is never entered. Either way the returned atom
-     * container set is empty. The interrupt flag is cleared in a {@code finally} block so it does not leak into the rest
-     * of the suite. This drives the guards with the real interrupt flag (no mocking) and documents that cancelling an
-     * import stops it promptly.
+     * Tests the end-to-end import dispatch for a single MOL (.mol) file. Loading {@code Mirabilin_B.mol} and importing it
+     * through {@link Importer#importMoleculeFile(File, boolean, boolean, boolean)} exercises the extension dispatch to
+     * {@code importMolFile}. A single molecule with a non-null, non-blank unique SMILES is expected.
      *
-     * @param aCaseName name of the case (display only)
-     * @param aResourceName name of the test resource file to import
-     * @param aMethodName name of the private import method taking a File
      * @throws Exception if anything goes wrong
      */
-    @ParameterizedTest(name = "interrupted, {0}")
-    @CsvSource({"pdb, Glycine.pdb, importPDBFile", "sdf, MultiRecord.sdf, importSDFile"})
-    public void testImportFileInterrupted(String aCaseName, String aResourceName, String aMethodName) throws Exception {
-        URL tmpURL = this.getClass().getResource(aResourceName);
+    @Test
+    public void testImportMoleculeFileWithMOLFile() throws Exception {
+        URL tmpURL = this.getClass().getResource("Mirabilin_B.mol");
         File tmpResourceFile = Paths.get(tmpURL.toURI()).toFile();
-        Method tmpImportMethod = Importer.class.getDeclaredMethod(aMethodName, File.class);
-        tmpImportMethod.setAccessible(true);
+        List<MoleculeDataModel> tmpResultList = this.importMoleculeFile(tmpResourceFile, false, true, false);
+        Assertions.assertNotNull(tmpResultList);
+        Assertions.assertEquals(1, tmpResultList.size());
+        Assertions.assertNotNull(tmpResultList.get(0).getUniqueSmiles());
+        Assertions.assertFalse(tmpResultList.get(0).getUniqueSmiles().isBlank());
+        Assertions.assertEquals("Mirabilin_B.mol", this.getFileName());
+    }
+    /**
+     * Tests the import of an SD file that contains a deliberately broken record between two valid records. Loading
+     * {@code SDFwithError.sdf} exercises the erroneous-entry skip path of {@code importSDFile}: the iterating reader skips
+     * the broken record (logging it) and continues, so the failed-import-count branch is reached. The two valid records
+     * must still be imported.
+     *
+     * @throws Exception if anything goes wrong
+     */
+    @Test
+    public void testImportMoleculeFileWithErroneousSDFile() throws Exception {
+        URL tmpURL = this.getClass().getResource("SDFwithError.sdf");
+        File tmpResourceFile = Paths.get(tmpURL.toURI()).toFile();
+        List<MoleculeDataModel> tmpResultList = this.importMoleculeFile(tmpResourceFile, false, true, false);
+        Assertions.assertNotNull(tmpResultList);
+        Assertions.assertEquals(2, tmpResultList.size());
+        Assertions.assertEquals("SDFwithError.sdf", this.getFileName());
+    }
+    /**
+     * Tests the {@code parse} branch that keeps the atom container inside the data model. The
+     * {@code keepAtomContainerInDataModelSetting} is a deprecated dummy whose getter always returns false (its setter is
+     * a no-op), so the branch cannot be reached through the public setter; a settings container whose getter is
+     * overridden to return true is used instead. {@code parse} then constructs the MoleculeDataModel from the atom
+     * container directly (rather than from the SMILES string). The import must still produce the expected number of
+     * molecules with valid unique SMILES, and every model must report that it keeps its atom container.
+     *
+     * @throws Exception if anything goes wrong
+     */
+    @Test
+    @SuppressWarnings("deprecation")
+    public void testImportMoleculeFileKeepingAtomContainerInDataModel() throws Exception {
+        SettingsContainer tmpSettingsContainer = new SettingsContainer() {
+            @Override
+            public boolean getKeepAtomContainerInDataModelSetting() {
+                return true;
+            }
+        };
+        Importer tmpImporter = new Importer(tmpSettingsContainer);
+        URL tmpURL = this.getClass().getResource("SMILESTestFileTwo.smi");
+        File tmpResourceFile = Paths.get(tmpURL.toURI()).toFile();
+        List<MoleculeDataModel> tmpResultList = tmpImporter.importMoleculeFile(tmpResourceFile, false, true, false);
+        Assertions.assertNotNull(tmpResultList);
+        Assertions.assertEquals(5, tmpResultList.size());
+        for (MoleculeDataModel tmpMolecule : tmpResultList) {
+            Assertions.assertNotNull(tmpMolecule.getUniqueSmiles());
+            Assertions.assertFalse(tmpMolecule.getUniqueSmiles().isBlank());
+            Assertions.assertTrue(tmpMolecule.isKeepAtomContainer());
+        }
+    }
+    /**
+     * Tests the end-to-end import of a SMILES file that contains some unparsable lines mixed with valid SMILES codes.
+     * Loading {@code SmilesWithSomeInvalid.smi} drives the skipped-lines warning path of {@code importSMILESFile}: the
+     * underlying reader skips the invalid lines (incrementing its skipped-lines counter) and the importer logs the
+     * skipped count. The three valid SMILES codes must still be imported.
+     *
+     * @throws Exception if anything goes wrong
+     */
+    @Test
+    public void testImportMoleculeFileWithPartiallyInvalidSmilesFile() throws Exception {
+        URL tmpURL = this.getClass().getResource("SmilesWithSomeInvalid.smi");
+        File tmpResourceFile = Paths.get(tmpURL.toURI()).toFile();
+        List<MoleculeDataModel> tmpResultList = this.importMoleculeFile(tmpResourceFile, false, true, false);
+        Assertions.assertNotNull(tmpResultList);
+        Assertions.assertEquals(3, tmpResultList.size());
+        Assertions.assertEquals("SmilesWithSomeInvalid.smi", this.getFileName());
+    }
+    /**
+     * Tests that importing a MOL file whose content is not a recognizable chemistry file format fails: the format
+     * factory cannot determine the format of {@code UnrecognizedFormat.mol}, so the import throws a CDKException
+     * ("file type could not be determined") instead of returning an empty list.
+     *
+     * @throws Exception if anything goes wrong
+     */
+    @Test
+    public void testImportMolFileWithUndeterminableFormatThrows() throws Exception {
+        URL tmpURL = this.getClass().getResource("UnrecognizedFormat.mol");
+        File tmpResourceFile = Paths.get(tmpURL.toURI()).toFile();
+        Assertions.assertThrows(CDKException.class,
+                () -> this.importMoleculeFile(tmpResourceFile, false, true, false));
+    }
+    /**
+     * Tests the thread-interrupt guard of the SD file import. The current thread is interrupted before the import, so
+     * the record loop of {@code importSDFile} is never entered and an empty list is returned, which documents that
+     * cancelling an import stops it promptly. The interrupt flag is cleared in a {@code finally} block so it does not
+     * leak into the rest of the suite.
+     *
+     * @throws Exception if anything goes wrong
+     */
+    @Test
+    public void testImportOfSDFileInterrupted() throws Exception {
+        URL tmpURL = this.getClass().getResource("MultiRecord.sdf");
+        File tmpResourceFile = Paths.get(tmpURL.toURI()).toFile();
         try {
             Thread.currentThread().interrupt();
-            Object tmpResult = tmpImportMethod.invoke(this, tmpResourceFile);
+            List<MoleculeDataModel> tmpResultList = this.importMoleculeFile(tmpResourceFile, false, true, false);
+            Assertions.assertTrue(tmpResultList.isEmpty());
+        } finally {
+            Thread.interrupted();
+        }
+    }
+    /**
+     * Tests the thread-interrupt guard of the deprecated, currently-unused private {@code importPDBFile} method
+     * (reached via reflection, since the PDB import is not wired into the public import dispatch). The current thread is
+     * interrupted before the call; after the PDB file is read, the per-atom-container loop hits its interrupt check on
+     * the first iteration and adds no molecule, so the returned atom container set is empty. The interrupt flag is
+     * cleared in a {@code finally} block so it does not leak into the rest of the suite.
+     *
+     * @throws Exception if anything goes wrong
+     */
+    @Test
+    @SuppressWarnings("deprecation")
+    public void testImportPDBFileInterrupted() throws Exception {
+        URL tmpURL = this.getClass().getResource("Glycine.pdb");
+        File tmpResourceFile = Paths.get(tmpURL.toURI()).toFile();
+        Method tmpImportPDBFile = Importer.class.getDeclaredMethod("importPDBFile", File.class);
+        tmpImportPDBFile.setAccessible(true);
+        try {
+            Thread.currentThread().interrupt();
+            Object tmpResult = tmpImportPDBFile.invoke(this, tmpResourceFile);
             Assertions.assertInstanceOf(IAtomContainerSet.class, tmpResult);
             Assertions.assertEquals(0, ((IAtomContainerSet) tmpResult).getAtomContainerCount());
         } finally {
             Thread.interrupted();
         }
+    }
+    //</editor-fold>
+    //
+    // <editor-fold desc="private methods">
+    /**
+     * Imports the given test resource file with the default import settings, i.e. regarding stereochemistry, filling
+     * open valences with implicit hydrogen atoms, and not enforcing kekulization.
+     *
+     * @param aResourceName name of the test resource file in the package of this class
+     * @return the imported molecule data models
+     * @throws Exception if anything goes wrong
+     */
+    private List<MoleculeDataModel> importTestResource(String aResourceName) throws Exception {
+        URL tmpURL = this.getClass().getResource(aResourceName);
+        File tmpResourceFile = Paths.get(tmpURL.toURI()).toFile();
+        return new Importer(new SettingsContainer()).importMoleculeFile(tmpResourceFile, true, true, false);
+    }
+    /**
+     * Imports the given test resource file and collects the processed and total counts of all progress reports of the
+     * import phase in the order of reporting.
+     *
+     * @param aResourceName name of the test resource file in the package of this class
+     * @return list of reported {processed count, total count} pairs of the import phase
+     * @throws Exception if anything goes wrong
+     */
+    private List<int[]> collectImportProgress(String aResourceName) throws Exception {
+        URL tmpURL = this.getClass().getResource(aResourceName);
+        File tmpResourceFile = Paths.get(tmpURL.toURI()).toFile();
+        Importer tmpImporter = new Importer(new SettingsContainer());
+        List<int[]> tmpImportProgressList = new ArrayList<>();
+        tmpImporter.setProgressListener((aPhase, aProcessedCount, aTotalCount) -> {
+            if (aPhase == Importer.ImportPhase.IMPORTING) {
+                tmpImportProgressList.add(new int[]{aProcessedCount, aTotalCount});
+            }
+        });
+        tmpImporter.importMoleculeFile(tmpResourceFile, false, true, false);
+        return tmpImportProgressList;
     }
     //</editor-fold>
 }

@@ -67,6 +67,7 @@ import javafx.scene.control.Alert;
 import javafx.scene.control.Button;
 import javafx.scene.control.ButtonType;
 import javafx.scene.control.Pagination;
+import javafx.scene.control.ProgressBar;
 import javafx.scene.control.RadioMenuItem;
 import javafx.scene.control.SortEvent;
 import javafx.scene.control.Tab;
@@ -528,6 +529,12 @@ public class MainViewController {
         this.importTask = new Task<>() {
             @Override
             protected List<MoleculeDataModel> call() throws Exception {
+                //note: updateMessage() and updateProgress() coalesce the updates for the JavaFX GUI thread;
+                // a total count of -1 results in an indeterminate progress
+                tmpImporter.setProgressListener((aPhase, aProcessedCount, aTotalCount) -> {
+                    this.updateMessage(Message.get(aPhase.getMessageKey()));
+                    this.updateProgress(aProcessedCount, aTotalCount);
+                });
                 List<MoleculeDataModel> tmpSet = tmpImporter.importMoleculeFile(aFile, tmpIsRegardStereo, tmpIsFillOpenValences, tmpIsKekulizationEnforced);
                 return tmpSet;
             }
@@ -536,6 +543,7 @@ public class MainViewController {
             //note: setOnSucceeded() takes place in the JavaFX GUI thread again but still runLater() is necessary to wait
             // for the thread to be free for the update
             Platform.runLater(() -> {
+                this.resetImportProgress((Task<?>) event.getSource());
                 List<MoleculeDataModel> tmpImportedMoleculeDataModels = null;
                 try {
                     tmpImportedMoleculeDataModels = this.importTask.get();
@@ -573,10 +581,12 @@ public class MainViewController {
             })
         );
         this.importTask.setOnCancelled(event -> {
+            this.resetImportProgress((Task<?>) event.getSource());
             this.updateStatusBar(this.importerThread, Message.get("Status.canceled"));
             this.isImportRunningProperty.setValue(false);
         });
         this.importTask.setOnFailed(event -> {
+            this.resetImportProgress((Task<?>) event.getSource());
             Exception tmpCause = (Exception) event.getSource().getException();
             MainViewController.LOGGER.log(Level.SEVERE, tmpCause.toString(), tmpCause);
             this.updateStatusBar(this.importerThread, Message.get("Status.importFailed"));
@@ -587,6 +597,13 @@ public class MainViewController {
                         Message.get("Importer.FileImportExceptionAlert.Text"),
                         tmpCause);
             });
+        });
+        Task<List<MoleculeDataModel>> tmpImportTask = this.importTask;
+        this.mainView.getStatusBar().getProgressBar().progressProperty().bind(tmpImportTask.progressProperty());
+        tmpImportTask.messageProperty().addListener((anObservable, anOldMessage, aNewMessage) -> {
+            if (tmpImportTask.isRunning() && aNewMessage != null && !aNewMessage.isBlank()) {
+                this.mainView.getStatusBar().getStatusLabel().setText(aNewMessage);
+            }
         });
         this.importerThread = new Thread(importTask);
         this.importerThread.setName(ThreadType.IMPORT_THREAD.getThreadName());
@@ -650,6 +667,16 @@ public class MainViewController {
      * @return true if export may proceed, false if it must be aborted
      */
     boolean areExportPreconditionsMet(Exporter.ExportTypes anExportType) {
+        //safety net: without any tab, there is no data to export (the export menu should be disabled in this case)
+        if (this.mainTabPane.getSelectionModel().getSelectedItem() == null) {
+            GuiUtil.guiMessageAlert(
+                    Alert.AlertType.INFORMATION,
+                    Message.get("Exporter.MessageAlert.NoDataAvailable.title"),
+                    Message.get("Exporter.MessageAlert.NoDataAvailable.header"),
+                    null
+            );
+            return false;
+        }
         if ((this.mainTabPane.getSelectionModel().getSelectedItem()).getId().equals(TabNames.MOLECULES.toString())) {
             GuiUtil.guiConfirmationAlert(Message.get("Exporter.confirmationAlert.moleculesTabSelected.title"),
                     Message.get("Exporter.confirmationAlert.moleculesTabSelected.header"),
@@ -860,7 +887,9 @@ public class MainViewController {
         for (MoleculeDataModel tmpMolecule : tmpMoleculesList) {
             tmpFragmentsList.add((FragmentDataModel) tmpMolecule);
         }
-        this.viewToolsManager.openHistogramView(this.primaryStage, tmpFragmentsList);
+        String tmpFragmentationName = ((GridTabForTableView) this.mainTabPane.getSelectionModel().getSelectedItem())
+                .getFragmentationNameOutOfTitle();
+        this.viewToolsManager.openHistogramView(this.primaryStage, tmpFragmentsList, tmpFragmentationName);
     }
     //
     /**
@@ -1157,6 +1186,21 @@ public class MainViewController {
     }
     //
     /**
+     * Unbinds the status bar progress bar from the given import task and resets it to an indeterminate progress, as
+     * shown for all other background tasks. Does nothing if a newer import task has replaced the given one already.
+     *
+     * @param anImportTask the finished, failed, or cancelled import task
+     */
+    private void resetImportProgress(Task<?> anImportTask) {
+        if (this.importTask != anImportTask) {
+            return;
+        }
+        ProgressBar tmpProgressBar = this.mainView.getStatusBar().getProgressBar();
+        tmpProgressBar.progressProperty().unbind();
+        tmpProgressBar.setProgress(ProgressBar.INDETERMINATE_PROGRESS);
+    }
+    //
+    /**
      * Cancels export task and interrupts the corresponding thread.
      */
     void interruptExport() {
@@ -1429,13 +1473,21 @@ public class MainViewController {
     }
     //
     /**
-     * Clears the gui and all collections.
+     * Clears the gui and all collections. The menu items that need the removed tabs (export, histogram, and overview
+     * view) are disabled, since they would otherwise stay enabled without any tab, e.g. if the following import fails.
+     * They are enabled again after a successful import or fragmentation. The window title is reset to the one at
+     * start-up, since it would otherwise still name the previously imported file.
      */
     private void clearGuiAndCollections() {
         this.moleculeDataModelList.clear();
         this.mapOfFragmentDataModelLists.clear();
         this.moleculesDataTableView = null;
         this.mainTabPane.getTabs().clear();
+        this.importedFileName = null;
+        this.primaryStage.setTitle(Message.get("Title.text"));
+        this.mainView.getMainMenuBar().getExportMenu().setDisable(true);
+        this.mainView.getMainMenuBar().getHistogramViewerMenuItem().setDisable(true);
+        this.mainView.getMainMenuBar().getOverviewViewMenuItem().setDisable(true);
     }
     //
     /**
