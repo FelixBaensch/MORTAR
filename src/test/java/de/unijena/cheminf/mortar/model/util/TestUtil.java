@@ -36,8 +36,8 @@ import org.openscience.cdk.interfaces.IAtomContainer;
 
 import java.lang.reflect.Constructor;
 import java.lang.reflect.Field;
-import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.logging.FileHandler;
 import java.util.logging.Handler;
 import java.util.logging.Level;
@@ -185,7 +185,8 @@ public final class TestUtil {
      * @return the captured records, in publication order; never null
      */
     public static List<LogRecord> captureLogRecords(String aLoggerName, Level aLevel, Runnable aRunnable) {
-        List<LogRecord> tmpRecords = new ArrayList<>();
+        //handlers are called on the logging thread, which may be a worker thread of the code under test
+        List<LogRecord> tmpRecords = new CopyOnWriteArrayList<>();
         Logger tmpLogger = Logger.getLogger(aLoggerName);
         Handler tmpCapturingHandler = new Handler() {
             @Override
