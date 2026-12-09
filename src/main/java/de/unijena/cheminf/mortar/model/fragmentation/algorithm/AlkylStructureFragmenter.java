@@ -131,7 +131,9 @@ import java.util.logging.Logger;
  * are still stereogenic in the fragment. Axial stereo elements (e.g. of allenes or atropisomers) are not transferred,
  * also if the molecule is not split, because the CDK does not reliably determine whether they are still stereogenic in
  * a fragment; both enantiomers of such a molecule therefore give the same fragments. Fragments that consist of
- * hydrogen atoms only (e.g. a proton of a multi-component input) are not returned.
+ * hydrogen atoms only (e.g. a proton of a multi-component input) are not returned. This does not apply to
+ * non-fragmentable molecules (e.g. {@code [H][H]} or {@code O.[H+]}), which are returned unchanged if they are kept
+ * in the pipeline.
  * </p>
  * <p>
  * The result does not depend on a perception of aromaticity: ring bonds are never cut, and the Kekulé structures of
