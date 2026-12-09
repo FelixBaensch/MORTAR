@@ -538,6 +538,7 @@ public class MainViewControllerExportTest extends AbstractFxTestCase {
         tmpThread.setDaemon(true);
         tmpThread.start();
         tmpThread.join(MainViewControllerExportTest.JOIN_TIMEOUT_MILLIS);
+        Assertions.assertFalse(tmpThread.isAlive(), "the stand-in task did not finish within the join timeout");
         return tmpTask;
     }
     //
@@ -560,6 +561,7 @@ public class MainViewControllerExportTest extends AbstractFxTestCase {
         tmpThread.setDaemon(true);
         tmpThread.start();
         tmpThread.join(MainViewControllerExportTest.JOIN_TIMEOUT_MILLIS);
+        Assertions.assertFalse(tmpThread.isAlive(), "the stand-in task did not finish within the join timeout");
         return tmpTask;
     }
     //

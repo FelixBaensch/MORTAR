@@ -37,6 +37,7 @@ import javafx.collections.ObservableList;
 import javafx.scene.control.TabPane;
 import javafx.stage.Stage;
 
+import org.junit.jupiter.api.Assertions;
 import org.mockito.MockedStatic;
 
 import java.io.File;
@@ -211,6 +212,8 @@ final class MainViewControllerTestSupport {
         Thread tmpThread = (Thread) MainViewControllerTestSupport.getField(aController, aFieldName);
         if (tmpThread != null) {
             tmpThread.join(MainViewControllerTestSupport.JOIN_TIMEOUT_MILLIS);
+            //a thread still running after the bounded join would let the callbacks race the assertions
+            Assertions.assertFalse(tmpThread.isAlive(), aFieldName + " did not finish within the join timeout");
         }
     }
     //</editor-fold>

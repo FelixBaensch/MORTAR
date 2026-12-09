@@ -1053,6 +1053,7 @@ public class FragmentationServiceTest {
             tmpFragmentationThread.join(30000);
             tmpServiceLogger.removeHandler(tmpHandler);
         }
+        Assertions.assertFalse(tmpFragmentationThread.isAlive(), "the fragmentation thread did not finish within 30 s");
         Assertions.assertTrue(tmpRecords.stream().anyMatch(aRecord -> aRecord.getLevel() == Level.WARNING
                         && aRecord.getThrown() instanceof InterruptedException),
                 "abortExecutor must log the InterruptedException from its catch body");
