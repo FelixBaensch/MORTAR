@@ -290,12 +290,13 @@ public class SettingsContainerTest {
         SettingsContainer tmpSettingsContainer = new SettingsContainer();
         Assertions.assertThrows(IllegalArgumentException.class,
                 () -> tmpSettingsContainer.setRowsPerPageSetting(0));
+        //the static mock answers the alert with null, so no window opens in the headless run
         try (MockedStatic<GuiUtil> tmpGuiUtilMock = Mockito.mockStatic(GuiUtil.class)) {
-            tmpGuiUtilMock.when(() -> GuiUtil.guiExceptionAlert(
-                    Mockito.anyString(), Mockito.anyString(), Mockito.anyString(), Mockito.any()))
-                .thenAnswer(anInvocation -> null);
             Assertions.assertThrows(IllegalArgumentException.class,
                     () -> tmpSettingsContainer.rowsPerPageSettingProperty().set(0));
+            //the property override must report the rejected value to the user, exactly once
+            tmpGuiUtilMock.verify(() -> GuiUtil.guiExceptionAlert(
+                    Mockito.anyString(), Mockito.anyString(), Mockito.anyString(), Mockito.any()), Mockito.times(1));
         }
     }
 
@@ -311,12 +312,13 @@ public class SettingsContainerTest {
         SettingsContainer tmpSettingsContainer = new SettingsContainer();
         Assertions.assertThrows(IllegalArgumentException.class,
                 () -> tmpSettingsContainer.setNumberOfTasksForFragmentationSetting(0));
+        //the static mock answers the alert with null, so no window opens in the headless run
         try (MockedStatic<GuiUtil> tmpGuiUtilMock = Mockito.mockStatic(GuiUtil.class)) {
-            tmpGuiUtilMock.when(() -> GuiUtil.guiExceptionAlert(
-                    Mockito.anyString(), Mockito.anyString(), Mockito.anyString(), Mockito.any()))
-                .thenAnswer(anInvocation -> null);
             Assertions.assertThrows(IllegalArgumentException.class,
                     () -> tmpSettingsContainer.numberOfTasksForFragmentationSettingProperty().set(0));
+            //the property override must report the rejected value to the user, exactly once
+            tmpGuiUtilMock.verify(() -> GuiUtil.guiExceptionAlert(
+                    Mockito.anyString(), Mockito.anyString(), Mockito.anyString(), Mockito.any()), Mockito.times(1));
         }
     }
     //
