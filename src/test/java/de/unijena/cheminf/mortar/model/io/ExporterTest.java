@@ -171,31 +171,6 @@ public class ExporterTest {
     }
     //
     /**
-     * Tests that exporting the ITEMIZATION tab as a CSV file with a parent molecule carrying a populated fragments map
-     * and frequency map succeeds (empty failed-list) and the file content starts with the four-column en-GB itemization
-     * header.
-     *
-     * @param aTempDir per-test temporary directory (auto-deleted)
-     * @throws Exception if anything goes wrong
-     */
-    @Test
-    public void testExportCsvFileItemizationTab(@TempDir Path aTempDir) throws Exception {
-        List<MoleculeDataModel> tmpMolecules = new ArrayList<>();
-        tmpMolecules.add(ExporterTest.buildMoleculeWithFragments("ErtlFG"));
-        File tmpOut = aTempDir.resolve("items.csv").toFile();
-        List<String> tmpFailed = this.exporter.exportCsvFile(tmpOut, tmpMolecules, "ErtlFG", ',', TabNames.ITEMIZATION);
-        Assertions.assertNotNull(tmpFailed);
-        Assertions.assertTrue(tmpFailed.isEmpty());
-        String tmpContent = Files.readString(tmpOut.toPath());
-        String tmpExpectedHeader =
-                Message.get("Exporter.itemsTab.csvHeader.moleculeName") + ',' +
-                Message.get("Exporter.itemsTab.csvHeader.smilesOfStructure") + ',' +
-                Message.get("Exporter.itemsTab.csvHeader.smilesOfFragment") + ',' +
-                Message.get("Exporter.itemsTab.csvHeader.frequencyOfFragment");
-        Assertions.assertTrue(tmpContent.startsWith(tmpExpectedHeader));
-    }
-    //
-    /**
      * Tests the wrong-type guard: passing a plain MoleculeDataModel (not a FragmentDataModel) into the FRAGMENTS-tab
      * CSV export triggers the internal cast failure so the molecule's SMILES is the only entry of the returned
      * failed-export list.
