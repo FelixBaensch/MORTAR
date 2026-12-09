@@ -167,7 +167,8 @@ public class MainViewControllerHarnessTest extends AbstractFxTestCase {
     //<editor-fold desc="Test methods" defaultstate="collapsed">
     /**
      * Pins the constructor guard branches: a null {@link Stage}, a null {@link MainView} and a null
-     * {@link de.unijena.cheminf.mortar.configuration.IConfiguration} each throw {@link NullPointerException}, and an
+     * {@link de.unijena.cheminf.mortar.configuration.IConfiguration} each throw {@link NullPointerException}, a null
+     * application-directory path throws a {@link NullPointerException} naming that parameter, and an
      * application-directory path that does not denote an existing directory throws {@link IllegalArgumentException}.
      * Each failing construction throws before {@code primaryStage.show()}, so no stage is shown.
      *
@@ -179,6 +180,7 @@ public class MainViewControllerHarnessTest extends AbstractFxTestCase {
         AtomicReference<Class<?>> tmpNullView = new AtomicReference<>();
         AtomicReference<Class<?>> tmpNullConfig = new AtomicReference<>();
         AtomicReference<Class<?>> tmpBadDir = new AtomicReference<>();
+        AtomicReference<Throwable> tmpNullAppDir = new AtomicReference<>();
         AbstractFxTestCase.runAndWait(() -> {
             String tmpAppDir = System.getProperty("user.home");
             try {
@@ -205,12 +207,21 @@ public class MainViewControllerHarnessTest extends AbstractFxTestCase {
             } catch (Throwable anException) {
                 tmpBadDir.set(anException.getClass());
             }
+            try {
+                MainView tmpView = new MainView(Configuration.getInstance());
+                new MainViewController(new Stage(), tmpView, null, Configuration.getInstance());
+            } catch (Throwable anException) {
+                tmpNullAppDir.set(anException);
+            }
         });
         Assertions.assertEquals(NullPointerException.class, tmpNullStage.get(), "a null stage must throw NPE");
         Assertions.assertEquals(NullPointerException.class, tmpNullView.get(), "a null main view must throw NPE");
         Assertions.assertEquals(NullPointerException.class, tmpNullConfig.get(), "a null configuration must throw NPE");
         Assertions.assertEquals(IllegalArgumentException.class, tmpBadDir.get(),
                 "an application directory that does not exist must throw IllegalArgumentException");
+        Assertions.assertInstanceOf(NullPointerException.class, tmpNullAppDir.get(), "a null app dir must throw NPE");
+        //the message tells the guard on the app dir apart from an NPE thrown later while using the null path
+        Assertions.assertEquals("anAppDir (instance of String) is null", tmpNullAppDir.get().getMessage());
     }
     //
     /**
