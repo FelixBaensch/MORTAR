@@ -333,8 +333,9 @@ public class FragmentationServiceTest {
      * Tests the settings persist/reload round-trip under {@link TempDir} isolation: the {@code user.home} system
      * property is redirected to a temporary directory and the private static {@code appDirPath} cache of
      * {@link FileUtil} is reflectively reset so that the settings directory resolves under the temporary directory. A
-     * service mutates its selected fragmenter and pipeline name, persists them, and a fresh service reloads them; the
-     * reloaded selected-fragmenter algorithm name and pipelining name must match. The original {@code user.home} and
+     * service flips a fragmenter setting away from its default and mutates its selected fragmenter and pipeline name,
+     * persists them, and a fresh service reloads them; the reloaded setting, selected-fragmenter algorithm name and
+     * pipelining name must match. The original {@code user.home} and
      * the {@code appDirPath} cache are always restored and the log manager is reset in a finally block, so the real
      * {@code ~/MORTAR} directory is never touched and no logger handler leaks into sibling tests.
      *
@@ -347,6 +348,10 @@ public class FragmentationServiceTest {
         try {
             AppDirTestUtil.redirectAppDirPath(aTempHome);
             FragmentationService tmpService = new FragmentationService();
+            //flip a fragmenter setting away from its default, so a no-op persist would not round-trip it
+            boolean tmpFlippedFilterSetting = !ErtlFunctionalGroupsFinderFragmenter.FILTER_SINGLE_ATOMS_OPTION_DEFAULT;
+            ((ErtlFunctionalGroupsFinderFragmenter) FragmentationServiceTest.fragmenter(tmpService,
+                    ErtlFunctionalGroupsFinderFragmenter.ALGORITHM_NAME)).setFilterSingleAtomsSetting(tmpFlippedFilterSetting);
             //mutate the selected fragmenter to a non-default one and set a pipeline + name
             String tmpSelectedDisplayName = FragmentationServiceTest.displayName(tmpService, SugarRemovalUtilityFragmenter.ALGORITHM_NAME);
             tmpService.setSelectedFragmenter(tmpSelectedDisplayName);
@@ -361,6 +366,10 @@ public class FragmentationServiceTest {
             FragmentationService tmpReloaded = new FragmentationService();
             tmpReloaded.reloadFragmenterSettings();
             tmpReloaded.reloadActiveFragmenterAndPipeline();
+            Assertions.assertEquals(tmpFlippedFilterSetting,
+                    ((ErtlFunctionalGroupsFinderFragmenter) FragmentationServiceTest.fragmenter(tmpReloaded,
+                            ErtlFunctionalGroupsFinderFragmenter.ALGORITHM_NAME)).getFilterSingleAtomsSetting(),
+                    "the changed fragmenter setting must survive the persist/reload round-trip");
             Assertions.assertEquals(tmpService.getSelectedFragmenter().getFragmentationAlgorithmName(),
                     tmpReloaded.getSelectedFragmenter().getFragmentationAlgorithmName());
             Assertions.assertEquals("PersistedPipeline", tmpReloaded.getPipeliningFragmentationName());
