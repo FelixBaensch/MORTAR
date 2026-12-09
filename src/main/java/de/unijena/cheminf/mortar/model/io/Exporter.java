@@ -930,11 +930,6 @@ public class Exporter {
                             tmpFragmentNumber++;
                             continue;
                         }
-                        if (!tmpMoleculeDataModel.hasMoleculeUndergoneSpecificFragmentation(aFragmentationName)) {
-                            //advance the fragment counter so the outer loop still makes progress on this path
-                            tmpFragmentNumber++;
-                            continue;
-                        }
                         String tmpFrequency = tmpMoleculeDataModel.getFragmentFrequencyOfSpecificFragmentation(aFragmentationName).get(tmpFragmentDatModel.getUniqueSmiles()).toString();
                         javafx.scene.image.Image tmpFragmentImage = DepictionUtil.depictImageWithTextNoFillToFitAndTransparentBackground(
                                 tmpFragmentStructure,
