@@ -224,11 +224,11 @@ public class FragmentationTaskTest {
     //
     /**
      * Drives the thread-interrupted early-return branch of {@link FragmentationTask#call()}: the current thread's interrupt
-     * flag is set before the task is run, so after processing the first molecule the task observes the interruption and
-     * returns {@code null}. The fragmenter used succeeds, so the early return is caused solely by the interrupt. The first
-     * molecule must carry its fragments under the fragmentation name, while the second must be left unprocessed (no
-     * entry for the fragmentation name), which a task that merely returned {@code null} at the end would not do. The
-     * interrupt flag is cleared in a finally block so sibling tests are unaffected.
+     * flag is set before the task is run, and the task checks it at the start of every iteration, so it returns
+     * {@code null} before processing any molecule. The fragmenter used succeeds, so the early return is caused solely by
+     * the interrupt. Neither molecule may carry an entry for the fragmentation name, which a task that merely returned
+     * {@code null} at the end, or checked the flag only after a molecule, would not do. The interrupt flag is cleared in a
+     * finally block so sibling tests are unaffected.
      *
      * @throws Exception if anything goes wrong
      */
@@ -242,7 +242,7 @@ public class FragmentationTaskTest {
                 tmpMols, new SuccessfulFragmenter(), tmpFragmentMap, "InterruptTask", false);
         FragmentationTaskResult tmpResult;
         try {
-            //set the interrupt flag so the task returns null after the first molecule
+            //set the interrupt flag so the task returns null before the first molecule
             Thread.currentThread().interrupt();
             tmpResult = tmpTask.call();
         } finally {
@@ -250,11 +250,11 @@ public class FragmentationTaskTest {
             Thread.interrupted();
         }
         Assertions.assertNull(tmpResult);
-        //the first molecule was processed before the interrupt was observed, the second never was
-        Assertions.assertTrue(tmpMols.get(0).getAllFragments().containsKey("InterruptTask"));
-        Assertions.assertFalse(tmpMols.get(0).getAllFragments().get("InterruptTask").isEmpty());
-        Assertions.assertFalse(tmpMols.get(1).getAllFragments().containsKey("InterruptTask"));
-        Assertions.assertFalse(tmpMols.get(1).getFragmentFrequencies().containsKey("InterruptTask"));
+        //the interrupt is observed before the first molecule, so no molecule was processed
+        for (MoleculeDataModel tmpMolecule : tmpMols) {
+            Assertions.assertFalse(tmpMolecule.getAllFragments().containsKey("InterruptTask"));
+            Assertions.assertFalse(tmpMolecule.getFragmentFrequencies().containsKey("InterruptTask"));
+        }
     }
     //</editor-fold>
     //
