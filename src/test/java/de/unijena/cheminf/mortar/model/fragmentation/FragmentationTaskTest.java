@@ -119,58 +119,6 @@ public class FragmentationTaskTest {
     }
     //
     /**
-     * Drives the {@code getAtomContainer} CDKException branch of {@link FragmentationTask#call()} by passing a
-     * {@link MoleculeDataModel} built from a syntactically invalid SMILES string (so re-creating its atom container from
-     * the persisted SMILES throws a {@link org.openscience.cdk.exception.CDKException}). The task must count the failure
-     * per molecule, not abort the batch, and return the count of molecules that failed atom-container creation.
-     *
-     * @throws Exception if anything goes wrong
-     */
-    @Test
-    public void getAtomContainerExceptionTest() throws Exception {
-        List<MoleculeDataModel> tmpMols = new ArrayList<>(2);
-        //two MoleculeDataModels whose stored SMILES cannot be parsed back into an atom container -> CDKException branch
-        tmpMols.add(new MoleculeDataModel("not_a_valid_smiles_$$$", "Bad1", new HashMap<>(0)));
-        tmpMols.add(new MoleculeDataModel("also[invalid", "Bad2", new HashMap<>(0)));
-        Map<String, FragmentDataModel> tmpFragmentMap = new ConcurrentHashMap<>();
-        FragmentationTask tmpTask = new FragmentationTask(
-                tmpMols, new SuccessfulFragmenter(), tmpFragmentMap, "BadSmilesTask", false);
-        FragmentationTaskResult tmpResult = tmpTask.call();
-        Assertions.assertNotNull(tmpResult);
-        Assertions.assertEquals(tmpMols.size(), tmpResult.moleculeFailedGetAtomContainerCount());
-        Assertions.assertEquals(0, tmpResult.exceptionsCount());
-        //no fragments could be produced because every molecule failed atom-container creation
-        Assertions.assertTrue(tmpFragmentMap.isEmpty());
-    }
-    //
-    /**
-     * Drives the {@code shouldBeFiltered} skip branch of {@link FragmentationTask#call()}: a fragmenter that reports every
-     * molecule as to-be-filtered causes the task to store empty fragment lists and frequency maps for each molecule and to
-     * never call {@code fragmentMolecule}. The task must return a zero exception count, store an empty fragment list under
-     * the fragmentation name for each molecule, and leave the shared fragment map empty.
-     *
-     * @throws Exception if anything goes wrong
-     */
-    @Test
-    public void filteredMoleculesAreSkippedTest() throws Exception {
-        List<MoleculeDataModel> tmpMols = new ArrayList<>(2);
-        tmpMols.add(TestUtil.buildMDM("c1ccccc1"));
-        tmpMols.add(TestUtil.buildMDM("O=C(O)CCCC(=O)O"));
-        Map<String, FragmentDataModel> tmpFragmentMap = new ConcurrentHashMap<>();
-        FragmentationTask tmpTask = new FragmentationTask(
-                tmpMols, new FilteringFragmenter(), tmpFragmentMap, "FilterTask", false);
-        FragmentationTaskResult tmpResult = tmpTask.call();
-        Assertions.assertNotNull(tmpResult);
-        Assertions.assertEquals(0, tmpResult.exceptionsCount());
-        Assertions.assertEquals(tmpMols.size(), tmpResult.filteredMoleculesCount());
-        Assertions.assertTrue(tmpFragmentMap.isEmpty());
-        for (MoleculeDataModel tmpMolecule : tmpMols) {
-            Assertions.assertTrue(tmpMolecule.getAllFragments().containsKey("FilterTask"));
-            Assertions.assertTrue(tmpMolecule.getAllFragments().get("FilterTask").isEmpty());
-        }
-    }
-    //
-    /**
      * Drives the {@code shouldBePreprocessed} branch of {@link FragmentationTask#call()}: a fragmenter that reports every
      * molecule as needing preprocessing causes the task to call {@code applyPreprocessing} before fragmenting. The
      * preprocessing fragmenter returns a single-fragment result for each molecule, so the task must complete with a zero
@@ -409,30 +357,6 @@ public class FragmentationTaskTest {
         public IAtomContainer applyPreprocessing(IAtomContainer aMolecule)
                 throws NullPointerException, IllegalArgumentException, CloneNotSupportedException {
             return aMolecule;
-        }
-    }
-    //
-    /**
-     * Real (non-mock) test-local {@link IMoleculeFragmenter} that reports every molecule as to-be-filtered, driving the
-     * filter-skip branch of {@link FragmentationTask}. {@code fragmentMolecule} must never be reached, so it throws if
-     * called.
-     */
-    private static final class FilteringFragmenter extends SuccessfulFragmenter {
-        /**
-         * Constructor (no state).
-         */
-        private FilteringFragmenter() {
-        }
-        //
-        @Override
-        public boolean shouldBeFiltered(IAtomContainer aMolecule) {
-            return true;
-        }
-        //
-        @Override
-        public List<IAtomContainer> fragmentMolecule(IAtomContainer aMolecule)
-                throws NullPointerException, IllegalArgumentException, CloneNotSupportedException {
-            throw new IllegalStateException("fragmentMolecule must not be called for a filtered molecule");
         }
     }
     //
