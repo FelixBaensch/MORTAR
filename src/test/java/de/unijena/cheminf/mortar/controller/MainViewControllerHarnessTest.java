@@ -75,7 +75,6 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
-import java.util.Optional;
 import java.util.concurrent.atomic.AtomicReference;
 
 /**
@@ -475,7 +474,7 @@ public class MainViewControllerHarnessTest extends AbstractFxTestCase {
                 tmpGuiUtilMock.verify(() -> GuiUtil.guiConfirmationAlert(Mockito.anyString(),
                         Mockito.anyString(), Mockito.eq(tmpRunningContent)));
             }
-            try (MockedStatic<GuiUtil> tmpGuiUtilMock = MainViewControllerHarnessTest.mockGuiAlertsConfirmCancel()) {
+            try (MockedStatic<GuiUtil> tmpGuiUtilMock = FxTestUtil.mockGuiAlerts(ButtonType.CANCEL)) {
                 //fragmentation-running branch, declined
                 Assertions.assertFalse(this.controller.isFragmentationStopAndDataLossConfirmed(),
                         "a cancelled fragmentation-running dialog must return false");
@@ -508,7 +507,7 @@ public class MainViewControllerHarnessTest extends AbstractFxTestCase {
             //would additionally build and select the molecules tab, which the close guard does not read
             MainViewControllerTestSupport.getMoleculeList(this.controller)
                     .add(new MoleculeDataModel("c1ccccc1", "Benzene", new HashMap<>()));
-            try (MockedStatic<GuiUtil> tmpGuiUtilMock = MainViewControllerHarnessTest.mockGuiAlertsConfirmCancel()) {
+            try (MockedStatic<GuiUtil> tmpGuiUtilMock = FxTestUtil.mockGuiAlerts(ButtonType.CANCEL)) {
                 Method tmpMethod = MainViewController.class.getDeclaredMethod("closeApplication", int.class);
                 tmpMethod.setAccessible(true);
                 tmpMethod.invoke(this.controller, 0);
@@ -1030,23 +1029,6 @@ public class MainViewControllerHarnessTest extends AbstractFxTestCase {
     //</editor-fold>
     //
     //<editor-fold desc="Private helper methods" defaultstate="collapsed">
-    /**
-     * Builds a static mock of {@link GuiUtil} identical to {@link FxTestUtil#mockGuiAlerts()} except that
-     * {@code guiConfirmationAlert} returns {@link ButtonType#CANCEL}, so a guarded confirmation is declined. This is
-     * required for the guarded {@code closeApplication} early-return, where an {@code OK} answer would instead fall
-     * through to the {@code System.exit} tail and kill the fork.
-     *
-     * @return a static mock of {@link GuiUtil} whose confirmation alert answers {@code CANCEL}
-     */
-    private static MockedStatic<GuiUtil> mockGuiAlertsConfirmCancel() {
-        return Mockito.mockStatic(GuiUtil.class, anInvocation -> switch (anInvocation.getMethod().getName()) {
-            case "guiMessageAlert", "guiMessageAlertWithHyperlink" -> Optional.empty();
-            case "guiConfirmationAlert", "guiYesNoCancelConfirmationAlert" -> ButtonType.CANCEL;
-            case "guiExceptionAlert", "guiExpandableAlert" -> null;
-            default -> anInvocation.callRealMethod();
-        });
-    }
-    //
     /**
      * Creates an unstarted, do-nothing {@link Task} used as a stand-in for the controller's import/export/fragmentation
      * task fields so the {@code interrupt*} methods can be driven without a live background operation.

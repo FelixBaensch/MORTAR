@@ -129,9 +129,20 @@ public final class FxTestUtil {
      * @return a static mock of {@link GuiUtil} with all alert entry points neutralized and every other helper real
      */
     public static MockedStatic<GuiUtil> mockGuiAlerts() {
+        return FxTestUtil.mockGuiAlerts(ButtonType.OK);
+    }
+    //
+    /**
+     * Like {@link #mockGuiAlerts()}, but the confirmation alerts answer with the given button instead of
+     * {@link ButtonType#OK}, e.g. {@link ButtonType#CANCEL} to drive the abort branch of a confirmation.
+     *
+     * @param aConfirmationAnswer button returned by the confirmation alerts
+     * @return a static mock of {@link GuiUtil} with all alert entry points neutralized and every other helper real
+     */
+    public static MockedStatic<GuiUtil> mockGuiAlerts(ButtonType aConfirmationAnswer) {
         return Mockito.mockStatic(GuiUtil.class, anInvocation -> switch (anInvocation.getMethod().getName()) {
             case "guiMessageAlert", "guiMessageAlertWithHyperlink" -> Optional.empty();
-            case "guiConfirmationAlert", "guiYesNoCancelConfirmationAlert" -> ButtonType.OK;
+            case "guiConfirmationAlert", "guiYesNoCancelConfirmationAlert" -> aConfirmationAnswer;
             case "guiExceptionAlert", "guiExpandableAlert" -> null;
             default -> anInvocation.callRealMethod();
         });
