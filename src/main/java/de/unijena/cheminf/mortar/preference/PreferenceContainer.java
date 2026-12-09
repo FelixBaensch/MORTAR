@@ -1008,7 +1008,8 @@ public class PreferenceContainer implements Comparable<PreferenceContainer> {
                 try {
                     tmpFileIn.close();
                 } catch (IOException aCloseException) {
-                    //rethrown below anyway
+                    //the original exception is the one to report; keep the close failure attached to it
+                    anException.addSuppressed(aCloseException);
                 }
                 throw anException;
             }
