@@ -140,6 +140,32 @@ public class MainViewControllerExportTest extends AbstractFxTestCase {
     //
     //<editor-fold desc="E1 areExportPreconditionsMet test methods" defaultstate="collapsed">
     /**
+     * E1: on a freshly constructed controller, no tab is selected. {@code areExportPreconditionsMet} must raise the
+     * no-data information alert and return {@code false} for both a fragment and an item export type instead of
+     * dereferencing the missing tab.
+     *
+     * @throws Exception if anything goes wrong on the FX thread
+     */
+    @Test
+    public void areExportPreconditionsMetNoTabSelectedAbortsTest() throws Exception {
+        AbstractFxTestCase.runAndWait(() -> {
+            try (MockedStatic<GuiUtil> tmpGuiUtilMock = FxTestUtil.mockGuiAlerts()) {
+                Assertions.assertFalse(
+                        this.controller.areExportPreconditionsMet(Exporter.ExportTypes.FRAGMENT_CSV_FILE),
+                        "without a selected tab the fragment export precondition must not be met");
+                Assertions.assertFalse(
+                        this.controller.areExportPreconditionsMet(Exporter.ExportTypes.ITEM_CSV_FILE),
+                        "without a selected tab the item export precondition must not be met");
+                tmpGuiUtilMock.verify(() -> GuiUtil.guiMessageAlert(
+                        ArgumentMatchers.eq(Alert.AlertType.INFORMATION),
+                        ArgumentMatchers.eq(Message.get("Exporter.MessageAlert.NoDataAvailable.title")),
+                        ArgumentMatchers.anyString(),
+                        ArgumentMatchers.isNull()), org.mockito.Mockito.times(2));
+            }
+        });
+    }
+    //
+    /**
      * E1: with the molecules tab selected after a real import, {@code areExportPreconditionsMet} raises the
      * molecules-tab-selected confirmation alert and returns {@code false} for both a fragment and an item export type.
      *
