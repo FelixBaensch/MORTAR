@@ -171,9 +171,7 @@ class LogUtilTest {
      */
     @Test
     public void testInitializeLoggingEnvironment(@TempDir Path aTempHome) throws Exception {
-        String tmpOldHome = System.getProperty("user.home");
-        try {
-            AppDirTestUtil.redirectAppDirPath(aTempHome);
+        AppDirTestUtil.runWithRedirectedAppDir(aTempHome, () -> {
             boolean tmpInitialized = LogUtil.initializeLoggingEnvironment();
             Assertions.assertTrue(tmpInitialized);
             String tmpLogDirPath = LogUtil.getLogFileDirectoryPath();
@@ -184,9 +182,7 @@ class LogUtilTest {
             File[] tmpLogFiles = tmpLogDir.listFiles((dir, name) -> name.endsWith(".txt"));
             Assertions.assertNotNull(tmpLogFiles);
             Assertions.assertTrue(tmpLogFiles.length > 0, "No log file was created in the temporary log directory.");
-        } finally {
-            AppDirTestUtil.restoreAppDirPath(tmpOldHome);
-        }
+        });
     }
     //
     /**
@@ -198,9 +194,7 @@ class LogUtilTest {
      */
     @Test
     public void testResetLogFile(@TempDir Path aTempHome) throws Exception {
-        String tmpOldHome = System.getProperty("user.home");
-        try {
-            AppDirTestUtil.redirectAppDirPath(aTempHome);
+        AppDirTestUtil.runWithRedirectedAppDir(aTempHome, () -> {
             Assertions.assertTrue(LogUtil.initializeLoggingEnvironment());
             boolean tmpReset = LogUtil.resetLogFile();
             Assertions.assertTrue(tmpReset);
@@ -208,9 +202,7 @@ class LogUtilTest {
             File[] tmpLogFiles = tmpLogDir.listFiles((dir, name) -> name.endsWith(".txt"));
             Assertions.assertNotNull(tmpLogFiles);
             Assertions.assertTrue(tmpLogFiles.length > 0, "No log file existed after reset.");
-        } finally {
-            AppDirTestUtil.restoreAppDirPath(tmpOldHome);
-        }
+        });
     }
     //
     /**
@@ -224,9 +216,7 @@ class LogUtilTest {
      */
     @Test
     public void testManageLogFilesFolderIfExists(@TempDir Path aTempHome) throws Exception {
-        String tmpOldHome = System.getProperty("user.home");
-        try {
-            AppDirTestUtil.redirectAppDirPath(aTempHome);
+        AppDirTestUtil.runWithRedirectedAppDir(aTempHome, () -> {
             //early-return path: log directory does not exist yet
             File tmpLogDir = new File(LogUtil.getLogFileDirectoryPath());
             Assertions.assertFalse(tmpLogDir.exists());
@@ -255,9 +245,7 @@ class LogUtilTest {
                 Assertions.assertEquals(i >= tmpExpectedDeleted, tmpRemainingNames.contains(LogUtilTest.logFileName(i)),
                         "unexpected presence state of " + LogUtilTest.logFileName(i));
             }
-        } finally {
-            AppDirTestUtil.restoreAppDirPath(tmpOldHome);
-        }
+        });
     }
     //
     /**
@@ -269,9 +257,7 @@ class LogUtilTest {
      */
     @Test
     public void testCheckForLCKFileInLogDir(@TempDir Path aTempHome) throws Exception {
-        String tmpOldHome = System.getProperty("user.home");
-        try {
-            AppDirTestUtil.redirectAppDirPath(aTempHome);
+        AppDirTestUtil.runWithRedirectedAppDir(aTempHome, () -> {
             File tmpLogDir = new File(LogUtil.getLogFileDirectoryPath());
             Assertions.assertTrue(FileUtil.createDirectory(tmpLogDir.getAbsolutePath()));
             //no .lck file -> false
@@ -279,9 +265,7 @@ class LogUtilTest {
             //create a .lck file -> true
             Assertions.assertTrue(new File(tmpLogDir, "MORTAR_Log_test.txt.lck").createNewFile());
             Assertions.assertTrue(LogUtil.checkForLCKFileInLogDir());
-        } finally {
-            AppDirTestUtil.restoreAppDirPath(tmpOldHome);
-        }
+        });
     }
     //
     /**

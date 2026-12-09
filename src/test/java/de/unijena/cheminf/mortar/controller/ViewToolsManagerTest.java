@@ -137,9 +137,7 @@ public class ViewToolsManagerTest {
      */
     @Test
     public void persistAndReloadRoundTrip(@TempDir Path aTempHome) throws Exception {
-        String tmpOldHome = System.getProperty("user.home");
-        try {
-            AppDirTestUtil.redirectAppDirPath(aTempHome);
+        AppDirTestUtil.runWithRedirectedAppDir(aTempHome, () -> {
             ViewToolsManager tmpManager = new ViewToolsManager(Configuration.getInstance(), new SettingsContainer());
             //locate the first boolean setting of the first sub-controller and flip it to a non-default value
             IViewToolController tmpFirstTool = tmpManager.getViewToolControllers()[0];
@@ -156,10 +154,7 @@ public class ViewToolsManagerTest {
                     tmpReloaded.getViewToolControllers()[0].settingsProperties(), tmpFlippedName);
             Assertions.assertNotNull(tmpReloadedProperty, "Reloaded view tool must expose the same boolean setting.");
             Assertions.assertEquals(tmpMutatedValue, tmpReloadedProperty.get());
-        } finally {
-            AppDirTestUtil.restoreAppDirPath(tmpOldHome);
-            TestUtil.releaseRootLoggerFileHandlers();
-        }
+        });
     }
     //
     /**
@@ -174,9 +169,7 @@ public class ViewToolsManagerTest {
      */
     @Test
     public void reloadWithoutPersistedFileLeavesThatToolUnchanged(@TempDir Path aTempHome) throws Exception {
-        String tmpOldHome = System.getProperty("user.home");
-        try {
-            AppDirTestUtil.redirectAppDirPath(aTempHome);
+        AppDirTestUtil.runWithRedirectedAppDir(aTempHome, () -> {
             ViewToolsManager tmpManager = new ViewToolsManager(Configuration.getInstance(), new SettingsContainer());
             BooleanProperty tmpFirstToolProperty = ViewToolsManagerTest.findFirstBooleanProperty(
                     tmpManager.getViewToolControllers()[0].settingsProperties());
@@ -195,10 +188,7 @@ public class ViewToolsManagerTest {
                     "the tool with a persisted file must be reloaded from it");
             Assertions.assertEquals(tmpChangedFirstValue, tmpFirstToolProperty.get(),
                     "the tool without a persisted file must be left unchanged");
-        } finally {
-            AppDirTestUtil.restoreAppDirPath(tmpOldHome);
-            TestUtil.releaseRootLoggerFileHandlers();
-        }
+        });
     }
     //
     /**
@@ -212,17 +202,12 @@ public class ViewToolsManagerTest {
      */
     @Test
     public void cachedStructureIndexDelegationsAreHeadless(@TempDir Path aTempHome) throws Exception {
-        String tmpOldHome = System.getProperty("user.home");
-        try {
-            AppDirTestUtil.redirectAppDirPath(aTempHome);
+        AppDirTestUtil.runWithRedirectedAppDir(aTempHome, () -> {
             ViewToolsManager tmpManager = new ViewToolsManager(Configuration.getInstance(), new SettingsContainer());
             Assertions.assertEquals(-1, tmpManager.getCachedIndexOfStructureInMoleculeDataModelList());
             tmpManager.resetCachedIndexOfStructureInMoleculeDataModelList();
             Assertions.assertEquals(-1, tmpManager.getCachedIndexOfStructureInMoleculeDataModelList());
-        } finally {
-            AppDirTestUtil.restoreAppDirPath(tmpOldHome);
-            TestUtil.releaseRootLoggerFileHandlers();
-        }
+        });
     }
     //
     /**
@@ -235,9 +220,7 @@ public class ViewToolsManagerTest {
      */
     @Test
     public void secondPersistOverwritesExistingFiles(@TempDir Path aTempHome) throws Exception {
-        String tmpOldHome = System.getProperty("user.home");
-        try {
-            AppDirTestUtil.redirectAppDirPath(aTempHome);
+        AppDirTestUtil.runWithRedirectedAppDir(aTempHome, () -> {
             ViewToolsManager tmpManager = new ViewToolsManager(Configuration.getInstance(), new SettingsContainer());
             BooleanProperty tmpProperty = ViewToolsManagerTest.findFirstBooleanProperty(
                     tmpManager.getViewToolControllers()[0].settingsProperties());
@@ -254,10 +237,7 @@ public class ViewToolsManagerTest {
                     tmpReloaded.getViewToolControllers()[0].settingsProperties(), tmpName);
             Assertions.assertNotNull(tmpReloadedProperty);
             Assertions.assertEquals(tmpMutatedValue, tmpReloadedProperty.get());
-        } finally {
-            AppDirTestUtil.restoreAppDirPath(tmpOldHome);
-            TestUtil.releaseRootLoggerFileHandlers();
-        }
+        });
     }
     //
     /**
@@ -273,9 +253,7 @@ public class ViewToolsManagerTest {
      */
     @Test
     public void reloadWithCorruptSettingsFileIsSkipped(@TempDir Path aTempHome) throws Exception {
-        String tmpOldHome = System.getProperty("user.home");
-        try {
-            AppDirTestUtil.redirectAppDirPath(aTempHome);
+        AppDirTestUtil.runWithRedirectedAppDir(aTempHome, () -> {
             ViewToolsManager tmpManager = new ViewToolsManager(Configuration.getInstance(), new SettingsContainer());
             IntegerProperty tmpSecondToolProperty = ViewToolsManagerTest.findFirstIntegerProperty(
                     tmpManager.getViewToolControllers()[1].settingsProperties());
@@ -297,10 +275,7 @@ public class ViewToolsManagerTest {
             tmpReloaded.reloadViewToolsSettings();
             Assertions.assertEquals(tmpPersistedSecondValue, tmpReloadedSecondProperty.get(),
                     "the view tool after the corrupt one must still be reloaded");
-        } finally {
-            AppDirTestUtil.restoreAppDirPath(tmpOldHome);
-            TestUtil.releaseRootLoggerFileHandlers();
-        }
+        });
     }
     //
     /**
@@ -362,9 +337,7 @@ public class ViewToolsManagerTest {
      */
     @Test
     public void persistFailureShowsExceptionAlert(@TempDir Path aTempHome) throws Exception {
-        String tmpOldHome = System.getProperty("user.home");
-        try {
-            AppDirTestUtil.redirectAppDirPath(aTempHome);
+        AppDirTestUtil.runWithRedirectedAppDir(aTempHome, () -> {
             ViewToolsManager tmpManager = new ViewToolsManager(Configuration.getInstance(), new SettingsContainer());
             String tmpViewToolsDirPath = FileUtil.getSettingsDirPath()
                     + ViewToolsManager.VIEW_TOOLS_SETTINGS_SUBFOLDER_NAME + File.separator;
@@ -381,10 +354,7 @@ public class ViewToolsManagerTest {
                 tmpGuiUtilMock.verify(() -> GuiUtil.guiExceptionAlert(
                         Mockito.anyString(), Mockito.anyString(), Mockito.anyString(), Mockito.any()));
             }
-        } finally {
-            AppDirTestUtil.restoreAppDirPath(tmpOldHome);
-            TestUtil.releaseRootLoggerFileHandlers();
-        }
+        });
     }
     //</editor-fold>
     //

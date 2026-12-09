@@ -344,9 +344,7 @@ public class FragmentationServiceTest {
      */
     @Test
     public void persistAndReloadRoundTrip(@TempDir Path aTempHome) throws Exception {
-        String tmpOldHome = System.getProperty("user.home");
-        try {
-            AppDirTestUtil.redirectAppDirPath(aTempHome);
+        AppDirTestUtil.runWithRedirectedAppDir(aTempHome, () -> {
             FragmentationService tmpService = new FragmentationService();
             //flip a fragmenter setting away from its default, so a no-op persist would not round-trip it
             boolean tmpFlippedFilterSetting = !ErtlFunctionalGroupsFinderFragmenter.FILTER_SINGLE_ATOMS_OPTION_DEFAULT;
@@ -379,10 +377,7 @@ public class FragmentationServiceTest {
                 Assertions.assertEquals(tmpService.getPipelineFragmenter()[i].getFragmentationAlgorithmName(),
                         tmpReloaded.getPipelineFragmenter()[i].getFragmentationAlgorithmName());
             }
-        } finally {
-            AppDirTestUtil.restoreAppDirPath(tmpOldHome);
-            TestUtil.releaseRootLoggerFileHandlers();
-        }
+        });
     }
     //
     /**
@@ -398,9 +393,7 @@ public class FragmentationServiceTest {
      */
     @Test
     public void persistTwiceOverwritesExistingSettings(@TempDir Path aTempHome) throws Exception {
-        String tmpOldHome = System.getProperty("user.home");
-        try {
-            AppDirTestUtil.redirectAppDirPath(aTempHome);
+        AppDirTestUtil.runWithRedirectedAppDir(aTempHome, () -> {
             FragmentationService tmpService = new FragmentationService();
             tmpService.setSelectedFragmenter(FragmentationServiceTest.displayName(tmpService, SugarRemovalUtilityFragmenter.ALGORITHM_NAME));
             tmpService.setPipelineFragmenter(new IMoleculeFragmenter[] {
@@ -421,10 +414,7 @@ public class FragmentationServiceTest {
                     tmpReloaded.getSelectedFragmenter().getFragmentationAlgorithmName());
             Assertions.assertEquals("OverwritePipeline", tmpReloaded.getPipeliningFragmentationName());
             Assertions.assertEquals(2, tmpReloaded.getPipelineFragmenter().length);
-        } finally {
-            AppDirTestUtil.restoreAppDirPath(tmpOldHome);
-            TestUtil.releaseRootLoggerFileHandlers();
-        }
+        });
     }
     //
     /**
@@ -439,9 +429,7 @@ public class FragmentationServiceTest {
      */
     @Test
     public void persistResetsNullAndInvalidPipelineName(@TempDir Path aTempHome) throws Exception {
-        String tmpOldHome = System.getProperty("user.home");
-        try {
-            AppDirTestUtil.redirectAppDirPath(aTempHome);
+        AppDirTestUtil.runWithRedirectedAppDir(aTempHome, () -> {
             //null pipeline name -> default-name fallback branch
             FragmentationService tmpNullNameService = new FragmentationService();
             tmpNullNameService.setPipeliningFragmentationName(null);
@@ -456,10 +444,7 @@ public class FragmentationServiceTest {
             FragmentationService tmpReloadedFromInvalid = new FragmentationService();
             tmpReloadedFromInvalid.reloadActiveFragmenterAndPipeline();
             Assertions.assertEquals(FragmentationService.DEFAULT_PIPELINE_NAME, tmpReloadedFromInvalid.getPipeliningFragmentationName());
-        } finally {
-            AppDirTestUtil.restoreAppDirPath(tmpOldHome);
-            TestUtil.releaseRootLoggerFileHandlers();
-        }
+        });
     }
     //
     /**
@@ -474,9 +459,7 @@ public class FragmentationServiceTest {
      */
     @Test
     public void reloadWithoutPersistedSettingsKeepsDefaults(@TempDir Path aTempHome) throws Exception {
-        String tmpOldHome = System.getProperty("user.home");
-        try {
-            AppDirTestUtil.redirectAppDirPath(aTempHome);
+        AppDirTestUtil.runWithRedirectedAppDir(aTempHome, () -> {
             FragmentationService tmpService = new FragmentationService();
             String tmpDefaultSelected = tmpService.getSelectedFragmenter().getFragmentationAlgorithmName();
             String tmpDefaultPipelineName = tmpService.getPipeliningFragmentationName();
@@ -487,10 +470,7 @@ public class FragmentationServiceTest {
             Assertions.assertEquals(tmpDefaultSelected, tmpService.getSelectedFragmenter().getFragmentationAlgorithmName());
             Assertions.assertEquals(tmpDefaultPipelineName, tmpService.getPipeliningFragmentationName());
             Assertions.assertEquals(tmpDefaultPipelineSize, tmpService.getPipelineFragmenter().length);
-        } finally {
-            AppDirTestUtil.restoreAppDirPath(tmpOldHome);
-            TestUtil.releaseRootLoggerFileHandlers();
-        }
+        });
     }
     //
     /**
@@ -505,9 +485,7 @@ public class FragmentationServiceTest {
      */
     @Test
     public void reloadWithCorruptFragmenterSettingsFile(@TempDir Path aTempHome) throws Exception {
-        String tmpOldHome = System.getProperty("user.home");
-        try {
-            AppDirTestUtil.redirectAppDirPath(aTempHome);
+        AppDirTestUtil.runWithRedirectedAppDir(aTempHome, () -> {
             FragmentationService tmpService = new FragmentationService();
             String tmpFragmenterSettingsDirPath = FileUtil.getSettingsDirPath()
                     + FragmentationService.FRAGMENTER_SETTINGS_SUBFOLDER_NAME + File.separator;
@@ -533,10 +511,7 @@ public class FragmentationServiceTest {
                         "a corrupt settings file must leave setting '" + tmpPristineSettings.get(i).getName()
                                 + "' at its default");
             }
-        } finally {
-            AppDirTestUtil.restoreAppDirPath(tmpOldHome);
-            TestUtil.releaseRootLoggerFileHandlers();
-        }
+        });
     }
     //
     /**
@@ -551,9 +526,7 @@ public class FragmentationServiceTest {
      */
     @Test
     public void reloadWithMissingPipelineFragmenterFile(@TempDir Path aTempHome) throws Exception {
-        String tmpOldHome = System.getProperty("user.home");
-        try {
-            AppDirTestUtil.redirectAppDirPath(aTempHome);
+        AppDirTestUtil.runWithRedirectedAppDir(aTempHome, () -> {
             FragmentationService tmpService = new FragmentationService();
             tmpService.setSelectedFragmenter(FragmentationServiceTest.displayName(tmpService, ErtlFunctionalGroupsFinderFragmenter.ALGORITHM_NAME));
             tmpService.setPipelineFragmenter(new IMoleculeFragmenter[] {
@@ -574,10 +547,7 @@ public class FragmentationServiceTest {
             Assertions.assertEquals("MissingFilePipeline", tmpReloaded.getPipeliningFragmentationName());
             //only the surviving pipeline fragmenter file could be reconstructed
             Assertions.assertEquals(1, tmpReloaded.getPipelineFragmenter().length);
-        } finally {
-            AppDirTestUtil.restoreAppDirPath(tmpOldHome);
-            TestUtil.releaseRootLoggerFileHandlers();
-        }
+        });
     }
     //
     /**
@@ -910,9 +880,7 @@ public class FragmentationServiceTest {
      */
     @Test
     public void reloadWithCorruptServiceSettingsFileShowsAlert(@TempDir Path aTempHome) throws Exception {
-        String tmpOldHome = System.getProperty("user.home");
-        try {
-            AppDirTestUtil.redirectAppDirPath(aTempHome);
+        AppDirTestUtil.runWithRedirectedAppDir(aTempHome, () -> {
             FragmentationService tmpService = new FragmentationService();
             //write a garbage service settings file so PreferenceContainer construction throws on reload
             String tmpServiceSettingsDirPath = FileUtil.getSettingsDirPath()
@@ -934,10 +902,7 @@ public class FragmentationServiceTest {
                 Assertions.assertDoesNotThrow(tmpService::reloadActiveFragmenterAndPipeline);
             }
             Assertions.assertEquals(1, tmpAlertCount.get());
-        } finally {
-            AppDirTestUtil.restoreAppDirPath(tmpOldHome);
-            TestUtil.releaseRootLoggerFileHandlers();
-        }
+        });
     }
     //
     /**
@@ -953,9 +918,7 @@ public class FragmentationServiceTest {
      */
     @Test
     public void reloadWithCorruptPipelineFragmenterFileShowsAlert(@TempDir Path aTempHome) throws Exception {
-        String tmpOldHome = System.getProperty("user.home");
-        try {
-            AppDirTestUtil.redirectAppDirPath(aTempHome);
+        AppDirTestUtil.runWithRedirectedAppDir(aTempHome, () -> {
             FragmentationService tmpService = new FragmentationService();
             tmpService.setSelectedFragmenter(FragmentationServiceTest.displayName(tmpService, ErtlFunctionalGroupsFinderFragmenter.ALGORITHM_NAME));
             tmpService.setPipelineFragmenter(new IMoleculeFragmenter[] {
@@ -986,10 +949,7 @@ public class FragmentationServiceTest {
             //only the first pipeline fragmenter file could be reconstructed
             Assertions.assertEquals(1, tmpReloaded.getPipelineFragmenter().length);
             Assertions.assertEquals("CorruptPipelineFile", tmpReloaded.getPipeliningFragmentationName());
-        } finally {
-            AppDirTestUtil.restoreAppDirPath(tmpOldHome);
-            TestUtil.releaseRootLoggerFileHandlers();
-        }
+        });
     }
     //
     /**

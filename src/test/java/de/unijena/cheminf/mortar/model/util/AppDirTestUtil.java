@@ -56,6 +56,21 @@ public final class AppDirTestUtil {
     private static final String APP_DIR_PATH_FIELD_NAME = "appDirPath";
     //</editor-fold>
     //
+    //<editor-fold desc="Public interfaces" defaultstate="collapsed">
+    /**
+     * A test body that may throw a checked exception.
+     */
+    @FunctionalInterface
+    public interface ThrowingRunnable {
+        /**
+         * Runs the body.
+         *
+         * @throws Exception anything the body throws
+         */
+        void run() throws Exception;
+    }
+    //</editor-fold>
+    //
     //<editor-fold desc="Private constructor" defaultstate="collapsed">
     /**
      * Private parameter-less constructor; this class is a static utility class.
@@ -65,6 +80,27 @@ public final class AppDirTestUtil {
     //</editor-fold>
     //
     //<editor-fold desc="Public static methods" defaultstate="collapsed">
+    /**
+     * Runs the given test body with the application data directory redirected into the given temporary directory (see
+     * {@link #redirectAppDirPath(Path)}), and afterwards always restores the original {@code user.home}, clears the
+     * {@code appDirPath} cache and releases the file handlers of the root logger, so no log file in the temporary
+     * directory stays open (which would block its deletion on Windows).
+     *
+     * @param aTempHome temporary directory used as the user home
+     * @param aBody test body to run while the redirect is in place
+     * @throws Exception anything the body or the redirect throws
+     */
+    public static void runWithRedirectedAppDir(Path aTempHome, AppDirTestUtil.ThrowingRunnable aBody) throws Exception {
+        String tmpOldHome = System.getProperty("user.home");
+        try {
+            AppDirTestUtil.redirectAppDirPath(aTempHome);
+            aBody.run();
+        } finally {
+            AppDirTestUtil.restoreAppDirPath(tmpOldHome);
+            TestUtil.releaseRootLoggerFileHandlers();
+        }
+    }
+    //
     /**
      * Redirects the application data directory into the given temporary directory: the {@code user.home} system
      * property is set to it and the {@code appDirPath} cache of {@link FileUtil} is pinned to the data directory

@@ -29,7 +29,6 @@ import de.unijena.cheminf.mortar.configuration.Configuration;
 import de.unijena.cheminf.mortar.gui.util.GuiUtil;
 import de.unijena.cheminf.mortar.model.io.Exporter;
 import de.unijena.cheminf.mortar.model.util.AppDirTestUtil;
-import de.unijena.cheminf.mortar.model.util.TestUtil;
 
 import javafx.beans.property.Property;
 
@@ -98,9 +97,7 @@ public class SettingsContainerTest {
      */
     @Test
     public void testSettingsContainerBasics(@TempDir Path aTempHome) throws Exception {
-        String tmpOldHome = System.getProperty("user.home");
-        try {
-            AppDirTestUtil.redirectAppDirPath(aTempHome);
+        AppDirTestUtil.runWithRedirectedAppDir(aTempHome, () -> {
             Exporter.CSVSeparator tmpCsvExportSeparatorTest = Exporter.CSVSeparator.COMMA;
             //if there is a persisted settings container file already on the machine, it is loaded into the new SettingsContainer object
             SettingsContainer tmpSettingsContainer = new SettingsContainer();
@@ -134,10 +131,7 @@ public class SettingsContainerTest {
             Assertions.assertEquals(tmpCsvExportSeparatorTest, tmpSecondContainer.getCsvExportSeparatorSetting());
             tmpSecondContainer.restoreDefaultSettings();
             tmpSecondContainer.preserveSettings();
-        } finally {
-            AppDirTestUtil.restoreAppDirPath(tmpOldHome);
-            TestUtil.releaseRootLoggerFileHandlers();
-        }
+        });
     }
 
     /**
@@ -242,9 +236,7 @@ public class SettingsContainerTest {
      */
     @Test
     public void persistAndReloadRoundTrip(@TempDir Path aTempHome) throws Exception {
-        String tmpOldHome = System.getProperty("user.home");
-        try {
-            AppDirTestUtil.redirectAppDirPath(aTempHome);
+        AppDirTestUtil.runWithRedirectedAppDir(aTempHome, () -> {
             SettingsContainer tmpFirst = new SettingsContainer();
             tmpFirst.setRowsPerPageSetting(SettingsContainer.ROWS_PER_PAGE_SETTING_DEFAULT + 5);
             tmpFirst.setAlwaysMDLV3000FormatAtExportSetting(true);
@@ -255,10 +247,7 @@ public class SettingsContainerTest {
             Assertions.assertEquals(SettingsContainer.ROWS_PER_PAGE_SETTING_DEFAULT + 5, tmpSecond.getRowsPerPageSetting());
             Assertions.assertTrue(tmpSecond.getAlwaysMDLV3000FormatAtExportSetting());
             Assertions.assertEquals(Exporter.CSVSeparator.SEMICOLON, tmpSecond.getCsvExportSeparatorSetting());
-        } finally {
-            AppDirTestUtil.restoreAppDirPath(tmpOldHome);
-            TestUtil.releaseRootLoggerFileHandlers();
-        }
+        });
     }
 
     /**
