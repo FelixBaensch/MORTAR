@@ -25,6 +25,11 @@
 
 package de.unijena.cheminf.mortar.model.depict;
 
+import de.unijena.cheminf.mortar.model.util.BasicDefinitions;
+
+import javafx.scene.image.Image;
+import javafx.scene.image.PixelReader;
+
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 import org.openscience.cdk.interfaces.IAtomContainer;
@@ -46,6 +51,16 @@ import java.util.function.IntPredicate;
  * @version 1.0.0.0
  */
 class DepictionUtilTest {
+    //<editor-fold desc="Constructor">
+    /**
+     * Constructor that sets the default locale to British English, which is needed for the message bundle used in
+     * the error images and is also set by the application on startup.
+     */
+    DepictionUtilTest() {
+        Locale.setDefault(Locale.of("en", "GB"));
+    }
+    //</editor-fold>
+    //
     //<editor-fold desc="Tests">
     /**
      * Illustrates the effect of each format pattern defined in {@link DepictionUtil.IntegerFormatPattern}
@@ -211,6 +226,52 @@ class DepictionUtilTest {
         Assertions.assertTrue(DepictionUtilTest.containsPixel(tmpTransparentImage, aPixel -> (aPixel >>> 24) != 0),
                 "Expected the structure to be drawn on the transparent background but the image is fully transparent");
     }
+    //
+    /**
+     * Tests that a depiction with a text label requested with a white background is opaque white both in the
+     * structure area and in the text label strip below it, and that the structure and the label are drawn.
+     *
+     * @throws Exception if the SMILES cannot be parsed
+     */
+    @Test
+    void testDepictImageWithTextWhiteBackground() throws Exception {
+        IAtomContainer tmpAtomContainer = new SmilesParser(SilentChemObjectBuilder.getInstance())
+                .parseSmiles("c1ccccc1CC(=O)O");
+        Image tmpImage = DepictionUtil.depictImageWithText(tmpAtomContainer, 1.0, 250, 225, "42", false, true);
+        PixelReader tmpPixelReader = tmpImage.getPixelReader();
+        int tmpWidth = (int) tmpImage.getWidth();
+        int tmpHeight = (int) tmpImage.getHeight();
+        int tmpStructureCorner = tmpPixelReader.getArgb(1, 1);
+        Assertions.assertEquals(0xFFFFFFFF, tmpStructureCorner,
+                "Expected an opaque white background in the structure area but corner pixel was "
+                        + Integer.toHexString(tmpStructureCorner));
+        int tmpLabelStripCorner = tmpPixelReader.getArgb(1, tmpHeight - 2);
+        Assertions.assertEquals(0xFFFFFFFF, tmpLabelStripCorner,
+                "Expected an opaque white background in the text label strip but corner pixel was "
+                        + Integer.toHexString(tmpLabelStripCorner));
+        Assertions.assertTrue(
+                DepictionUtilTest.containsPixel(tmpPixelReader, 0, tmpWidth, 0,
+                        tmpHeight - BasicDefinitions.DEFAULT_IMAGE_TEXT_LABEL_HEIGHT, aPixel -> aPixel != 0xFFFFFFFF),
+                "Expected the structure to be drawn but the structure area is blank white");
+        Assertions.assertTrue(
+                DepictionUtilTest.containsPixel(tmpPixelReader, 0, tmpWidth,
+                        tmpHeight - BasicDefinitions.DEFAULT_IMAGE_TEXT_LABEL_HEIGHT, tmpHeight, aPixel -> aPixel != 0xFFFFFFFF),
+                "Expected the text label to be drawn but the label strip is blank white");
+    }
+    //
+    /**
+     * Tests that depicting a null molecule returns an error image of the requested size instead of throwing,
+     * because callers like the histogram view pass null on purpose when a SMILES code cannot be parsed.
+     */
+    @Test
+    void testDepictNullMoleculeReturnsErrorImage() {
+        Image tmpImage = DepictionUtil.depictImage(null, 1.0, 250, 200, false, true);
+        Assertions.assertEquals(250, tmpImage.getWidth());
+        Assertions.assertEquals(200, tmpImage.getHeight());
+        Image tmpImageWithText = DepictionUtil.depictImageWithText(null, 1.0, 250, 225, "42", false, true);
+        Assertions.assertEquals(250, tmpImageWithText.getWidth());
+        Assertions.assertEquals(225, tmpImageWithText.getHeight());
+    }
     //</editor-fold>
     //
     //<editor-fold desc="Private methods">
@@ -225,6 +286,35 @@ class DepictionUtilTest {
         for (int tmpX = 0; tmpX < anImage.getWidth(); tmpX++) {
             for (int tmpY = 0; tmpY < anImage.getHeight(); tmpY++) {
                 if (aCondition.test(anImage.getRGB(tmpX, tmpY))) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+    //
+    /**
+     * Checks whether the given region of a JavaFX image contains at least one pixel whose ARGB value matches the
+     * given condition.
+     *
+     * @param aPixelReader PixelReader of the image to scan
+     * @param aMinX first x coordinate to scan (inclusive)
+     * @param aMaxX last x coordinate to scan (exclusive)
+     * @param aMinY first y coordinate to scan (inclusive)
+     * @param aMaxY last y coordinate to scan (exclusive)
+     * @param aCondition IntPredicate on the ARGB value of a pixel, as returned by PixelReader.getArgb(int, int)
+     * @return true if at least one pixel in the region matches the condition
+     */
+    private static boolean containsPixel(
+            PixelReader aPixelReader,
+            int aMinX,
+            int aMaxX,
+            int aMinY,
+            int aMaxY,
+            IntPredicate aCondition) {
+        for (int tmpX = aMinX; tmpX < aMaxX; tmpX++) {
+            for (int tmpY = aMinY; tmpY < aMaxY; tmpY++) {
+                if (aCondition.test(aPixelReader.getArgb(tmpX, tmpY))) {
                     return true;
                 }
             }

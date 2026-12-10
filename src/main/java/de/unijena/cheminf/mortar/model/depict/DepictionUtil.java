@@ -25,6 +25,7 @@
 
 package de.unijena.cheminf.mortar.model.depict;
 
+import de.unijena.cheminf.mortar.message.Message;
 import de.unijena.cheminf.mortar.model.util.BasicDefinitions;
 
 import javafx.embed.swing.SwingFXUtils;
@@ -292,6 +293,9 @@ public class DepictionUtil {
             boolean aFillToFit,
             boolean isBackgroundWhite
     ) {
+        if (Objects.isNull(anAtomContainer)) {
+            return DepictionUtil.depictNullMoleculeErrorImage(aWidth, aHeight);
+        }
         try {
             BufferedImage tmpBufferedImage = DepictionUtil.depictBufferedImage(
                     anAtomContainer,
@@ -319,9 +323,9 @@ public class DepictionUtil {
      * @return Image of given String
      */
     public static Image depictErrorImage(String aMessage, int aWidth, int aHeight) {
-        String tmpMessage = Objects.requireNonNullElse(aMessage, "Error");
-        if (tmpMessage.isBlank()) {
-            tmpMessage = "Error";
+        String tmpMessage = aMessage;
+        if (Objects.isNull(tmpMessage) || tmpMessage.isBlank()) {
+            tmpMessage = Message.get("DepictionUtil.ErrorImage.defaultMessage");
         }
         if (aWidth <= 0 || aHeight <= 0) {
             aWidth = (int) BasicDefinitions.DEFAULT_IMAGE_WIDTH_DEFAULT;
@@ -533,11 +537,14 @@ public class DepictionUtil {
             boolean aFillToFit,
             boolean anIsBackgroundWhite
     ) {
+        if (Objects.isNull(anAtomContainer)) {
+            return DepictionUtil.depictNullMoleculeErrorImage(aWidth, aHeight);
+        }
         if (aHeight < BasicDefinitions.DEFAULT_IMAGE_TEXT_LABEL_HEIGHT) {
             DepictionUtil.LOGGER.log(Level.WARNING,
                     "Given image height is smaller than the required text label height");
             return DepictionUtil.depictErrorImage(
-                    "Image height < text label height!",
+                    Message.get("DepictionUtil.ErrorImage.imageHeightSmallerThanTextLabelHeight"),
                     aWidth > 0 ? (int) aWidth : (int) BasicDefinitions.DEFAULT_IMAGE_WIDTH_DEFAULT,
                     aHeight > 0 ? (int) aHeight : (int) BasicDefinitions.DEFAULT_IMAGE_HEIGHT_DEFAULT);
         }
@@ -648,9 +655,10 @@ public class DepictionUtil {
     //<editor-fold desc="private static methods" defaultstate="collapsed">
     /**
      * Returns the message to show in an error image for the given exception caught during depiction. CDK exception
-     * messages are shown as they are; other exceptions (e.g. NullPointerExceptions caused by invalid input) only
-     * get a generic message, because their JVM-generated messages are not meaningful to users. The full exception
-     * is logged by the caller anyway.
+     * messages are shown as they are; other exceptions (e.g. unexpected NullPointerExceptions) only get a generic
+     * message, because their JVM-generated messages are not meaningful to users. The full exception is logged by the
+     * caller anyway. A null molecule is checked for before depiction and does not get here,
+     * see {@link #depictNullMoleculeErrorImage(double, double)}.
      *
      * @param anException the exception caught during depiction
      * @return message for the error image; may be null, which depictErrorImage() replaces with a generic message
@@ -659,7 +667,23 @@ public class DepictionUtil {
         if (anException instanceof CDKException) {
             return anException.getMessage();
         }
-        return "Depiction failed";
+        return Message.get("DepictionUtil.ErrorImage.depictionFailed");
+    }
+    //
+    /**
+     * Returns the error image for a null molecule. Some callers pass null on purpose, e.g. the histogram view when
+     * the SMILES code of a fragment cannot be parsed, and rely on this error image.
+     *
+     * @param aWidth double for image width; the default width is used if it is not positive
+     * @param aHeight double for image height; the default height is used if it is not positive
+     * @return error image stating that no molecule was given
+     */
+    private static Image depictNullMoleculeErrorImage(double aWidth, double aHeight) {
+        DepictionUtil.LOGGER.log(Level.WARNING, "Null molecule provided for depiction, returning an error image");
+        return DepictionUtil.depictErrorImage(
+                Message.get("DepictionUtil.ErrorImage.nullMolecule"),
+                aWidth > 0 ? (int) aWidth : (int) BasicDefinitions.DEFAULT_IMAGE_WIDTH_DEFAULT,
+                aHeight > 0 ? (int) aHeight : (int) BasicDefinitions.DEFAULT_IMAGE_HEIGHT_DEFAULT);
     }
     //
     /**
