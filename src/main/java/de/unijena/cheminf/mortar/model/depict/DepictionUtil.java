@@ -623,7 +623,7 @@ public class DepictionUtil {
         if (!isBackgroundWhite) {
             return tmpDepiction;
         }
-        //workaround: since CDK 2.14.1, toImg() does not draw the background color (the background rectangle gets a
+        //workaround: since CDK 2.14, toImg() does not draw the background color (the background rectangle gets a
         // negative height under the y-flip transform of the AWTDrawVisitor and is not filled), so the image stays
         // transparent; therefore, the depiction is drawn onto an opaque white image here
         //TODO: remove this workaround again (return the toImg() result directly) when updating to the next CDK release
