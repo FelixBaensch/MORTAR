@@ -35,7 +35,9 @@ jobs:
           distribution: 'temurin'
       - name: Echo JAVA_HOME
         run: echo $JAVA_HOME
+      # the id marks the last setup step that the tests need, see "Run the tests"
       - name: Set up Gradle
+        id: setup
         uses: gradle/actions/setup-gradle@v6
       - name: Download Inno Setup installer
         run: Invoke-WebRequest -Uri https://github.com/jrsoftware/issrc/releases/download/is-6_4_2/innosetup-6.4.2.exe -OutFile inno-setup.exe
@@ -57,7 +59,7 @@ jobs:
       # installer nor hides a packaging error, and vice versa.
       - name: Run the tests
         id: tests
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
         run: .\gradlew --stacktrace test
       - name: Upload the test reports
         if: ${{ failure() && steps.tests.outcome == 'failure' }}
@@ -88,7 +90,9 @@ jobs:
         run: echo $JAVA_HOME
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v6
+      # the id marks the last setup step, see "Run the tests"
       - name: Grant execute permission for gradlew
+        id: setup
         run: chmod +x gradlew
       - name: Package DMG (ARM)
         if: matrix.os == 'macos-15'
@@ -149,10 +153,12 @@ jobs:
       # arm64, because JavaFX loaded the x86_64 natives from the class path there (#282). The packaged app cannot
       # catch this, because it only contains the JavaFX jars of its own platform. It runs last and also after a failed
       # packaging step or smoke test, so that a failing test neither withholds the DMG nor hides a packaging error, and
-      # vice versa.
+      # vice versa. It does not run after a failed setup step (checkout, JDK, Gradle), which would only add a second,
+      # misleading failure: a step without "if" runs only if all steps before it succeeded, so the last setup step
+      # (id "setup") succeeded only if all of them did.
       - name: Run the tests
         id: tests
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
         run: ./gradlew --stacktrace test
       - name: Upload the test reports
         if: ${{ failure() && steps.tests.outcome == 'failure' }}
@@ -182,7 +188,9 @@ jobs:
         run: echo $JAVA_HOME
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v6
+      # the id marks the last setup step, see "Run the tests"
       - name: Grant execute permission for gradlew
+        id: setup
         run: chmod +x gradlew
       - name: Build DEB with Gradle
         run: ./gradlew --info --stacktrace localLinuxDeb
@@ -257,7 +265,7 @@ jobs:
       # the packages nor hides a packaging error, and vice versa.
       - name: Run the tests
         id: tests
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
         run: ./gradlew --stacktrace test
       - name: Upload the test reports
         if: ${{ failure() && steps.tests.outcome == 'failure' }}
@@ -289,7 +297,9 @@ jobs:
         run: echo $JAVA_HOME
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v6
+      # the id marks the last setup step, see "Run the tests"
       - name: Grant execute permission for gradlew
+        id: setup
         run: chmod +x gradlew
       - name: Build fatJar with Gradle
         if: matrix.os == 'ubuntu-latest'
@@ -320,7 +330,7 @@ jobs:
       # vice versa.
       - name: Run the tests
         id: tests
-        if: ${{ !cancelled() && matrix.os == 'ubuntu-24.04-arm' }}
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' && matrix.os == 'ubuntu-24.04-arm' }}
         run: ./gradlew --stacktrace test
       - name: Upload the test reports
         if: ${{ failure() && steps.tests.outcome == 'failure' }}
