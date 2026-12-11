@@ -146,7 +146,8 @@ import java.util.logging.Logger;
  * ({@link de.unijena.cheminf.mortar.model.util.ChemUtil#createUniqueSmiles(IAtomContainer, boolean)}), which fails if
  * such a fragment also contains an aromatic remnant that cannot be kekulized (e.g. an opened aromatic ring of the Ertl
  * algorithm next to a stereocenter). Such fragments get no SMILES code and are therefore skipped by the fragmentation
- * task, although this class returns them correctly; fragments without stereo elements are not affected.
+ * task, although this class returns them correctly; fragments without stereo elements are not affected. See
+ * <a href="https://github.com/FelixBaensch/MORTAR/issues/281">issue #281</a>.
  * </p>
  * <p>
  * Every atom and bond of a generated fragment, except pseudo atoms and their bonds, carries the index of the
@@ -862,7 +863,7 @@ public class AlkylStructureFragmenter implements IMoleculeFragmenter {
     protected List<IAtomContainer> buildFragments(IAtomContainer aMolecule, MoleculeClassification aClassification,
                                                   boolean[] anIsBondKeptArray) {
         int tmpAtomCount = aMolecule.getAtomCount();
-        //connected parts of the kept bonds (union-find)
+        //connected parts of the kept bonds (union-find, see findRoot())
         int[] tmpParentAtomIndices = new int[tmpAtomCount];
         for (int i = 0; i < tmpAtomCount; i++) {
             tmpParentAtomIndices[i] = i;
@@ -1433,7 +1434,9 @@ public class AlkylStructureFragmenter implements IMoleculeFragmenter {
     }
 
     /**
-     * Returns the root of the given element in the given union-find array (with path halving).
+     * Returns the root of the given element in the given union-find (disjoint-set) array, with path halving as
+     * described in R. E. Tarjan and J. van Leeuwen, "Worst-case analysis of set union algorithms", J. ACM 31(2),
+     * 245-281 (1984), <a href="https://doi.org/10.1145/62.2160">doi:10.1145/62.2160</a>.
      *
      * @param aParentArray union-find array
      * @param anElement element
