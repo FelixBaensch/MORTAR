@@ -245,8 +245,9 @@ class ChemUtilTest {
      * issue #281. The Ertl algorithm leaves the remnant ccc1C[C@@H]2CCCC[C@H]2Cc1c of C1CC[C@H]2Cc3cnccc3C[C@@H]2C1,
      * an opened aromatic ring with an odd number of aromatic atoms, so that a following pipeline step re-creates it
      * from its SMILES without a Kekulé structure. Its unique SMILES must still encode the stereochemistry, be the
-     * same as the one created from the fragment with bond orders in the first step, and be independent of the atom
-     * order.
+     * same as the one created from the fragment with bond orders in the first step (see also
+     * PipelineNonKekulizableFragmentTest), and be independent of the atom order. Without aromaticity, no SMILES can be
+     * created for it.
      */
     @Test
     void testCreateUniqueSmilesWithStereoForAromaticBondsWithoutBondOrder() throws Exception {
@@ -254,6 +255,8 @@ class ChemUtilTest {
         Assertions.assertThrows(CDKException.class, () -> ChemUtil.parseSmilesToAtomContainer(tmpRemnantSmiles, true, false));
         IAtomContainer tmpRemnant = ChemUtil.parseSmilesToAtomContainer(tmpRemnantSmiles, false, false);
         Assertions.assertEquals(tmpRemnantSmiles, ChemUtil.createUniqueSmiles(tmpRemnant, true));
+        //without aromaticity, the SMILES needs a Kekulé structure, so none can be created
+        Assertions.assertNull(ChemUtil.createUniqueSmiles(tmpRemnant, true, false));
         //same molecule with the atoms in reversed order
         IAtomContainer tmpReversedRemnant = tmpRemnant.clone();
         List<IAtom> tmpAtoms = new ArrayList<>(tmpReversedRemnant.getAtomCount());

@@ -576,6 +576,7 @@ public final class ChemUtil {
                 tmpBond.setOrder(IBond.Order.SINGLE);
             }
         }
+        ChemUtil.LOGGER.log(Level.INFO, String.format("No Kekulé structure for molecule %s, aromatic bonds without bond order were treated as single bonds for the SMILES creation", anAtomContainer.getProperty(Importer.MOLECULE_NAME_PROPERTY_KEY)));
         return tmpAtomContainer;
     }
     //</editor-fold>
