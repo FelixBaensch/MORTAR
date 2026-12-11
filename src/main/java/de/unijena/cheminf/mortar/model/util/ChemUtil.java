@@ -143,30 +143,8 @@ public final class ChemUtil {
                     tmpSmiles = SmilesGenerator.create(tmpFixedMol, tmpFlavor, new int[tmpFixedMol.getAtomCount()]);
                     ChemUtil.LOGGER.log(Level.INFO, String.format("Added hydrogen atom to aromatic nitrogen atom to produce valid Kekule structure of molecule %s", (String) anAtomContainer.getProperty(Importer.MOLECULE_NAME_PROPERTY_KEY)));
                 } else {
-                    IAtomContainer tmpAtomContainer = anAtomContainer.clone();
-                    boolean tmpIsKekulized = true;
-                    try {
-                        Kekulization.kekulize(tmpAtomContainer);
-                    } catch (CDKException aKekulizationException) {
-                        if (!isAromaticityEncoded) {
-                            throw aKekulizationException;
-                        }
-                        //no Kekulé structure, e.g. an opened aromatic ring left by the Ertl algorithm that a following
-                        // pipeline step re-created from its aromatic SMILES (issue #281); unique SMILES with stereo are
-                        // canonised via the InChI numbering, which fails for bonds without bond order, so these are
-                        // passed as single bonds; the SMILES is still written with the aromatic symbols of the flags
-                        tmpAtomContainer = anAtomContainer.clone();
-                        for (IBond tmpBond : tmpAtomContainer.bonds()) {
-                            if (tmpBond.isAromatic() && (tmpBond.getOrder() == null || tmpBond.getOrder() == IBond.Order.UNSET)) {
-                                tmpBond.setOrder(IBond.Order.SINGLE);
-                            }
-                        }
-                        tmpIsKekulized = false;
-                    }
+                    IAtomContainer tmpAtomContainer = ChemUtil.createCloneWithBondOrders(anAtomContainer, isAromaticityEncoded);
                     tmpSmiles = SmilesGenerator.create(tmpAtomContainer, tmpFlavor, new int[anAtomContainer.getAtomCount()]);
-                    if (tmpIsKekulized) {
-                        ChemUtil.LOGGER.log(Level.INFO, String.format("Kekulized molecule %s", anAtomContainer.getProperty(Importer.MOLECULE_NAME_PROPERTY_KEY)));
-                    }
                 }
             }
         } catch (CDKException | NullPointerException | IllegalArgumentException | CloneNotSupportedException | ArrayIndexOutOfBoundsException anException){
@@ -561,6 +539,44 @@ public final class ChemUtil {
         }
         //no tautomer was valid, return null
         return null;
+    }
+    //</editor-fold>
+    //
+    //<editor-fold defaultstate="collapsed" desc="Private static methods">
+    /**
+     * Returns a kekulized clone of the given atom container for the SMILES creation. If no Kekulé structure can be
+     * assigned and aromaticity is encoded, a clone in which the aromatic bonds without bond order are single bonds is
+     * returned instead. This is the case e.g. for an opened aromatic ring left by the Ertl algorithm that a following
+     * pipeline step re-created from its aromatic SMILES (issue #281). Unique SMILES with stereochemistry are canonised
+     * via the InChI numbering, which fails for bonds without bond order; the SMILES is still written with the
+     * aromatic symbols of the aromaticity flags.
+     *
+     * @param anAtomContainer atom container to clone
+     * @param isAromaticityEncoded whether aromaticity is encoded in the SMILES that is created of the clone
+     * @return kekulized clone or clone with single bonds instead of aromatic bonds without bond order
+     * @throws CDKException if no Kekulé structure can be assigned and aromaticity is not encoded
+     * @throws CloneNotSupportedException if the atom container cannot be cloned
+     */
+    private static IAtomContainer createCloneWithBondOrders(IAtomContainer anAtomContainer, boolean isAromaticityEncoded)
+            throws CDKException, CloneNotSupportedException {
+        IAtomContainer tmpAtomContainer = anAtomContainer.clone();
+        try {
+            Kekulization.kekulize(tmpAtomContainer);
+            ChemUtil.LOGGER.log(Level.INFO, String.format("Kekulized molecule %s", anAtomContainer.getProperty(Importer.MOLECULE_NAME_PROPERTY_KEY)));
+            return tmpAtomContainer;
+        } catch (CDKException aKekulizationException) {
+            if (!isAromaticityEncoded) {
+                throw aKekulizationException;
+            }
+        }
+        //fresh clone because the kekulization may have assigned bond orders before it failed
+        tmpAtomContainer = anAtomContainer.clone();
+        for (IBond tmpBond : tmpAtomContainer.bonds()) {
+            if (tmpBond.isAromatic() && (tmpBond.getOrder() == null || tmpBond.getOrder() == IBond.Order.UNSET)) {
+                tmpBond.setOrder(IBond.Order.SINGLE);
+            }
+        }
+        return tmpAtomContainer;
     }
     //</editor-fold>
 }
