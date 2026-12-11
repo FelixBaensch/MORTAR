@@ -90,7 +90,7 @@ open class LocalLinuxDeploy @Inject constructor(
             File(buildDir, "install${File.separator}$appName${File.separator}lib"),
             File(buildDir, "jpackage${File.separator}input"),
             "linux",
-            File(project.rootDir, "Tutorial")
+            File(buildDir, "install${File.separator}$appName${File.separator}tutorial")
         )
         require(File(inputDir, jarName).exists()) { "Application jar not found in ${inputDir.absolutePath}: $jarName" }
         // Write the package to the build directory instead of the project root
