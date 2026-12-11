@@ -42,6 +42,7 @@ import de.unijena.cheminf.mortar.model.util.CollectionUtil;
 import de.unijena.cheminf.mortar.model.util.FileUtil;
 import de.unijena.cheminf.mortar.model.util.LogUtil;
 import de.unijena.cheminf.mortar.model.util.MORTARException;
+import de.unijena.cheminf.mortar.model.util.MiscUtil;
 import de.unijena.cheminf.mortar.preference.PreferenceContainer;
 import de.unijena.cheminf.mortar.preference.PreferenceUtil;
 import de.unijena.cheminf.mortar.preference.SingleIntegerPreference;
@@ -59,9 +60,11 @@ import java.io.IOException;
 import java.lang.reflect.Constructor;
 import java.lang.reflect.InvocationTargetException;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Hashtable;
+import java.util.LinkedHashMap;
 import java.util.LinkedList;
 import java.util.List;
 import java.util.Map;
@@ -150,6 +153,11 @@ public class FragmentationService {
      * List of names of fragmentation algorithms that have already been run.
      */
     private List<String> existingFragmentations;
+    //
+    /**
+     * ID prefixes of the fragments of the existing fragmentations, to keep the fragment IDs unique.
+     */
+    private Set<String> existingFragmentIDPrefixes;
     /**
      * Map for fragments.
      */
@@ -266,6 +274,7 @@ public class FragmentationService {
         }
         this.pipeliningFragmentationName = FragmentationService.DEFAULT_PIPELINE_NAME;
         this.existingFragmentations = new LinkedList<>();
+        this.existingFragmentIDPrefixes = new HashSet<>();
         //fragments hash table, current fragmentation name, and executor service are only instantiated when needed
     }
     //</editor-fold>
@@ -292,6 +301,9 @@ public class FragmentationService {
         this.currentFragmentationName = tmpFragmentationName;
         this.fragments = this.startFragmentation(aListOfMolecules, aNumberOfTasks, this.selectedFragmenter, tmpFragmentationName, isStereoChemistryRegarded);
         FragmentationService.LOGGER.log(Level.INFO, "Number of different fragments extracted: {0}", this.fragments == null ? 0 : this.fragments.size());
+        if (this.fragments != null) {
+            this.fragments = FragmentationService.sortFragmentsAndAssignIDs(this.fragments, this.createUniqueFragmentIDPrefix(tmpFragmentationName));
+        }
     }
     //
     /**
@@ -355,11 +367,17 @@ public class FragmentationService {
                             isKeepLastFragmentSetting ||
                                 (tmpFragmentsMap != null && tmpFragmentsMap.containsKey(tmpParentFragment.getUniqueSmiles()))
                         ) {
-                            //a parent kept only because of isKeepLastFragmentSetting is not in the results of this
-                            // fragmentation, so it is carried forward as it is
-                            if (
-                                tmpFragmentsMap != null && tmpNewFragmentsOfMol.add(tmpFragmentsMap.getOrDefault(tmpParentFragment.getUniqueSmiles(), tmpParentFragment))
-                            ) {
+                            //the same instance is used in the fragment list of the molecule and in the map of resulting
+                            // fragments, so that both have the same frequencies and ID: the one already in the map or
+                            // else the one resulting from the current fragmentation step; a parent kept only because of
+                            // isKeepLastFragmentSetting is not in the results of this fragmentation, so it is carried
+                            // forward as it is
+                            FragmentDataModel tmpFragment = this.fragments.get(tmpParentFragment.getUniqueSmiles());
+                            if (tmpFragment == null) {
+                                tmpFragment = (tmpFragmentsMap != null && tmpFragmentsMap.containsKey(tmpParentFragment.getUniqueSmiles()))
+                                        ? tmpFragmentsMap.get(tmpParentFragment.getUniqueSmiles()) : tmpParentFragment;
+                            }
+                            if (tmpNewFragmentsOfMol.add(tmpFragment)) {
                                 tmpNewFragmentFrequenciesOfMol.put(
                                     tmpParentFragment.getUniqueSmiles(),
                                     tmpMolecule.getFragmentFrequencyOfSpecificFragmentation(tmpPipelineFragmentationName).get(tmpParentFragment.getUniqueSmiles())
@@ -368,20 +386,20 @@ public class FragmentationService {
                             //if map for resulting fragments contains fragment, update frequencies = add molecules fragment frequency
                             // of fragment to absolute frequency of fragment and increment molecule frequency
                             if (this.fragments.containsKey(tmpParentFragment.getUniqueSmiles())) {
-                                if (tmpParentFragment.getParentMolecules().add(tmpMolecule))
-                                    tmpParentFragment.incrementMoleculeFrequency();
-                                tmpParentFragment.setAbsoluteFrequency(
-                                    tmpParentFragment.getAbsoluteFrequency() +
+                                if (tmpFragment.getParentMolecules().add(tmpMolecule))
+                                    tmpFragment.incrementMoleculeFrequency();
+                                tmpFragment.setAbsoluteFrequency(
+                                    tmpFragment.getAbsoluteFrequency() +
                                         tmpMolecule.getFragmentFrequencyOfSpecificFragmentation(tmpPipelineFragmentationName).get(tmpParentFragment.getUniqueSmiles())
                                 );
                             }
                             //else add to map, set molecules fragment frequency of fragment as initial absolute frequency of fragment and set molecule frequency to 1
                             else {
-                                tmpParentFragment.getParentMolecules().clear();
-                                if (tmpParentFragment.getParentMolecules().add(tmpMolecule))
-                                    tmpParentFragment.setMoleculeFrequency(1);
-                                this.fragments.put(tmpParentFragment.getUniqueSmiles(), tmpParentFragment);
-                                tmpParentFragment.setAbsoluteFrequency(
+                                tmpFragment.getParentMolecules().clear();
+                                if (tmpFragment.getParentMolecules().add(tmpMolecule))
+                                    tmpFragment.setMoleculeFrequency(1);
+                                this.fragments.put(tmpParentFragment.getUniqueSmiles(), tmpFragment);
+                                tmpFragment.setAbsoluteFrequency(
                                     tmpMolecule.getFragmentFrequencyOfSpecificFragmentation(tmpPipelineFragmentationName).get(tmpParentFragment.getUniqueSmiles())
                                 );
 
@@ -392,7 +410,10 @@ public class FragmentationService {
                     else {
                         for (FragmentDataModel tmpChild : tmpChildFragmentsList) {
                             FragmentDataModel tmpChildFragment;
-                            if (tmpFragmentsMap != null && tmpFragmentsMap.containsKey(tmpChild.getUniqueSmiles())) {
+                            //the instance already in the map of resulting fragments is used, see above
+                            if (this.fragments.containsKey(tmpChild.getUniqueSmiles())) {
+                                tmpChildFragment = this.fragments.get(tmpChild.getUniqueSmiles());
+                            } else if (tmpFragmentsMap != null && tmpFragmentsMap.containsKey(tmpChild.getUniqueSmiles())) {
                                 tmpChildFragment = tmpFragmentsMap.get(tmpChild.getUniqueSmiles());
                             } else {
                                 tmpChildFragment = tmpChild;
@@ -460,6 +481,7 @@ public class FragmentationService {
             FragmentationService.LOGGER.log(Level.WARNING, "Sum of absolute frequencies of fragments was 0! Percentages could not be calculated.");
         }
         FragmentationService.LOGGER.log(Level.INFO, "Number of different fragments extracted: {0}",  this.fragments.size());
+        this.fragments = FragmentationService.sortFragmentsAndAssignIDs(this.fragments, this.createUniqueFragmentIDPrefix(tmpPipelineFragmentationName));
      }
     //
     /**
@@ -583,6 +605,36 @@ public class FragmentationService {
         } else {
             FragmentationService.LOGGER.log(Level.WARNING, "Sum of absolute frequencies of fragments was 0! Percentages could not be calculated.");
         }
+        this.fragments = FragmentationService.sortFragmentsAndAssignIDs(this.fragments, this.createUniqueFragmentIDPrefix(tmpPipelineFragmentationName));
+    }
+    //
+    /**
+     * Sorts the given fragments by their molecule frequency in descending order (ties are sorted by their unique SMILES
+     * codes, so that the order is reproducible regardless of the parallelised fragmentation) and assigns an ID to
+     * every fragment consisting of the given ID prefix, derived from the fragmentation name (see
+     * {@link MiscUtil#createUniqueIDPrefix(String, int, java.util.Collection)}), and the 1-based rank of the fragment
+     * in this order, e.g. "Ertl_algorithm_17" or "Ertl_algorithm_1_17" for the second fragmentation with the same
+     * algorithm. The fragments are returned in a map that preserves this order.
+     *
+     * @param aFragmentsMap map of unique SMILES codes to fragments
+     * @param anIDPrefix prefix of the fragment IDs
+     * @return map of unique SMILES codes to fragments with the fragments in the sorted order
+     * @throws NullPointerException if the given map or prefix is null
+     */
+    public static Map<String, FragmentDataModel> sortFragmentsAndAssignIDs(Map<String, FragmentDataModel> aFragmentsMap, String anIDPrefix)
+            throws NullPointerException {
+        Objects.requireNonNull(aFragmentsMap, "aFragmentsMap (instance of Map) is null");
+        Objects.requireNonNull(anIDPrefix, "anIDPrefix (instance of String) is null");
+        List<FragmentDataModel> tmpSortedFragments = new ArrayList<>(aFragmentsMap.values());
+        tmpSortedFragments.sort(Comparator.comparingInt(FragmentDataModel::getMoleculeFrequency).reversed()
+                .thenComparing(FragmentDataModel::getUniqueSmiles));
+        Map<String, FragmentDataModel> tmpSortedMap = LinkedHashMap.newLinkedHashMap(tmpSortedFragments.size());
+        int tmpRank = 0;
+        for (FragmentDataModel tmpFragment : tmpSortedFragments) {
+            tmpFragment.setId(anIDPrefix + "_" + ++tmpRank);
+            tmpSortedMap.put(tmpFragment.getUniqueSmiles(), tmpFragment);
+        }
+        return tmpSortedMap;
     }
     //
     /**
@@ -866,6 +918,7 @@ public class FragmentationService {
      */
     public void clearCache() {
         this.existingFragmentations = new LinkedList<>();
+        this.existingFragmentIDPrefixes = new HashSet<>();
         this.fragments = null;
         this.currentFragmentationName = null;
     }
@@ -898,7 +951,8 @@ public class FragmentationService {
     }
     /**
      * Returns Map of unique SMILES codes of fragments linked to the respective {@link FragmentDataModel} instances.
-     * Returned map is a ConcurrentHashMap.
+     * After a finished fragmentation, the returned map preserves the order of the fragments sorted by their molecule
+     * frequency (see {@link #sortFragmentsAndAssignIDs(Map, String)}).
      *
      * @return fragments (results of fragmentation)
      */
@@ -992,6 +1046,26 @@ public class FragmentationService {
             while(this.existingFragmentations.contains(tmpFragmentationName));
         }
         return tmpFragmentationName;
+    }
+    //
+    /**
+     * Creates the prefix for the IDs of the fragments of the fragmentation with the given name that differs from the
+     * ID prefixes of all existing fragmentations (see {@link MiscUtil#createUniqueIDPrefix(String, int, java.util.Collection)}),
+     * e.g. if two fragmentation names only differ after the maximum length of the prefix or only in characters that
+     * are replaced in the prefix. The created prefix is registered as existing.
+     *
+     * @param aFragmentationName name of the fragmentation
+     * @return unique ID prefix for the fragments of the fragmentation
+     */
+    private String createUniqueFragmentIDPrefix(String aFragmentationName) {
+        String tmpIDPrefix = MiscUtil.createUniqueIDPrefix(aFragmentationName, MiscUtil.ID_PREFIX_MAX_LENGTH,
+                this.existingFragmentIDPrefixes);
+        this.existingFragmentIDPrefixes.add(tmpIDPrefix);
+        if (!tmpIDPrefix.equals(MiscUtil.createIDPrefix(aFragmentationName, MiscUtil.ID_PREFIX_MAX_LENGTH))) {
+            FragmentationService.LOGGER.log(Level.INFO, "The fragment IDs of fragmentation {0} get the prefix {1} to be unique.",
+                    new Object[]{aFragmentationName, tmpIDPrefix});
+        }
+        return tmpIDPrefix;
     }
     //
     /**
