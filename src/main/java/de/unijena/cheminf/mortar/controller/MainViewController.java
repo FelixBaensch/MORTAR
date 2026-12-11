@@ -66,14 +66,13 @@ import javafx.scene.Scene;
 import javafx.scene.control.Alert;
 import javafx.scene.control.Button;
 import javafx.scene.control.ButtonType;
+import javafx.scene.control.ComboBox;
 import javafx.scene.control.Pagination;
 import javafx.scene.control.ProgressBar;
-import javafx.scene.control.RadioMenuItem;
 import javafx.scene.control.SortEvent;
 import javafx.scene.control.Tab;
 import javafx.scene.control.TabPane;
 import javafx.scene.control.TableView;
-import javafx.scene.control.ToggleGroup;
 import javafx.scene.control.Tooltip;
 import javafx.scene.image.Image;
 import javafx.scene.input.Dragboard;
@@ -83,7 +82,6 @@ import javafx.scene.input.TransferMode;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.Priority;
 import javafx.scene.layout.VBox;
-import javafx.scene.text.Text;
 import javafx.stage.Stage;
 import javafx.stage.WindowEvent;
 
@@ -160,6 +158,10 @@ public class MainViewController {
      * Boolean value whether fragmentation is running.
      */
     private boolean isFragmentationRunning;
+    /**
+     * Boolean value whether the cancellation of the running fragmentation was requested.
+     */
+    private boolean isFragmentationCancellationRequested;
     /**
      * Task for parallel fragmentation.
      */
@@ -268,7 +270,6 @@ public class MainViewController {
         this.mapOfFragmentDataModelLists = new HashMap<>(CollectionUtil.calculateInitialHashCollectionCapacity(5));
         this.threadList = new CopyOnWriteArrayList<>();
         this.addListener();
-        this.addFragmentationAlgorithmCheckMenuItems();
         this.primaryStage.show();
     }
     //
@@ -417,7 +418,7 @@ public class MainViewController {
      * @param aStatus the status to use for calling System.exit(); a nonzero status code indicates abnormal termination
      */
     private void closeApplication(int aStatus) {
-        if (!moleculeDataModelList.isEmpty() && (!this.isFragmentationStopAndDataLossConfirmed())) {
+        if (!this.moleculeDataModelList.isEmpty() && (!this.isFragmentationStopAndDataLossConfirmed())) {
             return;
         }
         this.settingsContainer.preserveSettings();
@@ -838,29 +839,6 @@ public class MainViewController {
     }
     //
     /**
-     * Adds CheckMenuItems for fragmentation algorithms to MainMenuBar.
-     */
-    private void addFragmentationAlgorithmCheckMenuItems() {
-        ToggleGroup tmpToggleGroup = new ToggleGroup();
-        for (IMoleculeFragmenter tmpFragmenter : this.fragmentationService.getFragmenters()) {
-            RadioMenuItem tmpRadioMenuItem = new RadioMenuItem(tmpFragmenter.getFragmentationAlgorithmDisplayName());
-            tmpRadioMenuItem.setToggleGroup(tmpToggleGroup);
-            this.mainView.getMainMenuBar().getFragmentationAlgorithmMenu().getItems().add(tmpRadioMenuItem);
-            if (!Objects.isNull(this.fragmentationService.getSelectedFragmenter())
-                    && tmpFragmenter.getFragmentationAlgorithmDisplayName()
-                        .equals(this.fragmentationService.getSelectedFragmenter().getFragmentationAlgorithmDisplayName())) {
-                tmpToggleGroup.selectToggle(tmpRadioMenuItem);
-            }
-        }
-        tmpToggleGroup.selectedToggleProperty().addListener((observableValue, oldValue, newValue) -> {
-            if (tmpToggleGroup.getSelectedToggle() != null) {
-                this.fragmentationService.setSelectedFragmenter(((RadioMenuItem) newValue).getText());
-                this.fragmentationService.setSelectedFragmenterDisplayName(((RadioMenuItem) newValue).getText());
-            }
-        });
-    }
-    //
-    /**
      * Opens settings view for global settings.
      */
     private void openGlobalSettingsView() {
@@ -1042,26 +1020,48 @@ public class MainViewController {
         tmpFragmentationButtonsHBox.setPadding(new Insets(GuiDefinitions.GUI_INSETS_VALUE, GuiDefinitions.GUI_INSETS_VALUE, GuiDefinitions.GUI_INSETS_VALUE, GuiDefinitions.GUI_INSETS_VALUE));
         tmpFragmentationButtonsHBox.setSpacing(GuiDefinitions.GUI_SPACING_VALUE);
         tmpFragmentationButtonsHBox.setAlignment(Pos.CENTER_LEFT);
-        this.fragmentationButton = new Button();
-        this.fragmentationButton.textProperty().bind(this.fragmentationService.selectedFragmenterDisplayNameProperty());
-        Tooltip tmpTooltip = GuiUtil.createTooltip("");
-        tmpTooltip.textProperty().bind(Bindings.format(Message.get("MainTabPane.moleculesTab.fragmentButton.text"), this.fragmentationService.selectedFragmenterDisplayNameProperty()));
-        this.fragmentationButton.setTooltip(tmpTooltip);
-        double tmpTextWidth = new Text(this.fragmentationService.getSelectedFragmenterDisplayName()).getLayoutBounds().getWidth() + 20;
-        this.fragmentationButton.setPrefWidth(tmpTextWidth);
-        this.fragmentationButton.setMinWidth(tmpTextWidth);
-        this.fragmentationButton.setMaxWidth(tmpTextWidth);
-        this.fragmentationButton.setPrefHeight(GuiDefinitions.GUI_BUTTON_HEIGHT_VALUE);
-        this.fragmentationService.selectedFragmenterDisplayNameProperty().addListener((observable, oldValue, newValue) -> {
-            double tmpTextWidthChange = new Text(newValue).getLayoutBounds().getWidth() + 20;
-            this.fragmentationButton.setPrefWidth(tmpTextWidthChange);
-            this.fragmentationButton.setMinWidth(tmpTextWidthChange);
-            this.fragmentationButton.setMaxWidth(tmpTextWidthChange);
+        ComboBox<String> tmpFragmentationAlgorithmComboBox = new ComboBox<>();
+        for (IMoleculeFragmenter tmpFragmenter : this.fragmentationService.getFragmenters()) {
+            tmpFragmentationAlgorithmComboBox.getItems().add(tmpFragmenter.getFragmentationAlgorithmDisplayName());
+        }
+        tmpFragmentationAlgorithmComboBox.setVisibleRowCount(tmpFragmentationAlgorithmComboBox.getItems().size());
+        //same width as two standard buttons next to each other, like the export buttons at this position in the
+        // fragments tab
+        double tmpComboBoxWidth = GuiDefinitions.GUI_BUTTON_WIDTH_VALUE * 2 + GuiDefinitions.GUI_SPACING_VALUE;
+        tmpFragmentationAlgorithmComboBox.setPrefWidth(tmpComboBoxWidth);
+        tmpFragmentationAlgorithmComboBox.setMinWidth(tmpComboBoxWidth);
+        tmpFragmentationAlgorithmComboBox.setMaxWidth(tmpComboBoxWidth);
+        tmpFragmentationAlgorithmComboBox.setPrefHeight(GuiDefinitions.GUI_BUTTON_HEIGHT_VALUE);
+        tmpFragmentationAlgorithmComboBox.setTooltip(GuiUtil.createTooltip(Message.get("MainTabPane.moleculesTab.fragmentationAlgorithmComboBox.tooltip")));
+        //bidirectional bindings use weak listeners, so the box of a discarded molecules tab does not stay registered
+        // at the fragmentation service
+        tmpFragmentationAlgorithmComboBox.valueProperty().bindBidirectional(this.fragmentationService.selectedFragmenterDisplayNameProperty());
+        //the binding only updates the display name property, the fragmenter itself must be set separately; a listener
+        // on the value is used instead of an action event handler because the latter is only called once the box
+        // has been rendered
+        tmpFragmentationAlgorithmComboBox.valueProperty().addListener((anObservable, anOldValue, aNewValue) -> {
+            if (!Objects.isNull(aNewValue)) {
+                this.fragmentationService.setSelectedFragmenter(aNewValue);
+            }
         });
+        tmpFragmentationButtonsHBox.getChildren().add(tmpFragmentationAlgorithmComboBox);
+        this.fragmentationButton = GuiUtil.getButtonOfStandardSize(Message.get("MainTabPane.moleculesTab.fragmentButton.text"));
+        Tooltip tmpTooltip = GuiUtil.createTooltip("");
+        tmpTooltip.textProperty().bind(Bindings.format(Message.get("MainTabPane.moleculesTab.fragmentButton.tooltip"), this.fragmentationService.selectedFragmenterDisplayNameProperty()));
+        this.fragmentationButton.setTooltip(tmpTooltip);
+        //a cancelled fragmentation may still be terminating when a new molecules tab is created, e.g. after an import
+        this.fragmentationButton.setDisable(this.isFragmentationRunning);
+        //the algorithm must not be changed while a fragmentation is running, the box would name the wrong algorithm
+        tmpFragmentationAlgorithmComboBox.disableProperty().bind(this.fragmentationButton.disableProperty());
         tmpFragmentationButtonsHBox.getChildren().add(this.fragmentationButton);
         this.cancelFragmentationButton = GuiUtil.getButtonOfStandardSize(Message.get("MainTabPane.moleculesTab.cancelFragmentationButton.text"));
         this.cancelFragmentationButton.setTooltip(GuiUtil.createTooltip(Message.get("MainTabPane.moleculesTab.cancelFragmentationButton.tooltip")));
         this.cancelFragmentationButton.setVisible(false);
+        //the cancel button takes the place of the fragmentation button while a fragmentation is running, both next to
+        // each other would overlap with the pagination control at minimum window width
+        this.cancelFragmentationButton.managedProperty().bind(this.cancelFragmentationButton.visibleProperty());
+        this.fragmentationButton.visibleProperty().bind(this.cancelFragmentationButton.visibleProperty().not());
+        this.fragmentationButton.managedProperty().bind(this.fragmentationButton.visibleProperty());
         tmpFragmentationButtonsHBox.getChildren().add(this.cancelFragmentationButton);
         tmpMoleculesTab.addNodeToGridPane(tmpFragmentationButtonsHBox, 0, 1, 1, 1);
         this.fragmentationButton.setOnAction(event -> this.startFragmentation());
@@ -1149,13 +1149,42 @@ public class MainViewController {
     }
     //
     /**
-     * Gets called by the cancel fragmentation button.
+     * Gets called by the cancel fragmentation button. The fragmentation button stays disabled until the fragmentation
+     * thread has terminated, see {@link #releaseFragmentationControlsAfterCancellation(Task)}. Does nothing if the
+     * cancellation of the current fragmentation was already requested.
      */
     private void interruptFragmentation() {
+        if (this.isFragmentationCancellationRequested) {
+            //the cancelled fragmentation is still stopping, its thread releases the controls when it has terminated
+            return;
+        }
+        this.isFragmentationCancellationRequested = true;
         //cancel() of the task was overridden to shut down the executor service in FragmentationService
         this.parallelFragmentationMainTask.cancel(true);
         this.cancelFragmentationButton.setVisible(false);
-        this.fragmentationButton.setDisable(false);
+        if (Objects.isNull(this.fragmentationThread) || !this.fragmentationThread.isAlive()) {
+            //the thread has already ended (or was never started) without the controls being released, e.g. because
+            // of an exception in the success handler of the task, so nothing else would release them anymore
+            this.releaseFragmentationControlsAfterCancellation(this.parallelFragmentationMainTask);
+        }
+    }
+    //
+    /**
+     * Enables the fragmentation button again after the cancellation of a fragmentation was requested. Must be called
+     * in the JavaFX application thread when the fragmentation thread has terminated. Cancelling a task only requests
+     * its termination, the thread may still be working in the fragmentation service for a moment and write its results
+     * there afterwards. A new fragmentation must therefore not be started before, otherwise both would write to the
+     * same service variables. This applies whatever state the task ends in, because the request can come too late to
+     * cancel it. Does nothing if no cancellation was requested (the event handlers of the task take care of that) or
+     * if the given task is not the current fragmentation task anymore.
+     *
+     * @param aTask the task the terminated fragmentation thread was running
+     */
+    private void releaseFragmentationControlsAfterCancellation(Task<Void> aTask) {
+        if (aTask == this.parallelFragmentationMainTask && this.isFragmentationCancellationRequested) {
+            this.fragmentationButton.setDisable(false);
+            this.isFragmentationRunning = false;
+        }
     }
     //
     /**
@@ -1176,6 +1205,7 @@ public class MainViewController {
         boolean tmpIsKeepLastFragmentSetting = this.settingsContainer.isKeepLastFragmentSetting();
         boolean tmpIsStereoChemRegarded = this.settingsContainer.getRegardStereochemistrySetting();
         try {
+            this.isFragmentationCancellationRequested = false;
             this.fragmentationButton.setDisable(true);
             this.cancelFragmentationButton.setVisible(true);
             this.parallelFragmentationMainTask = new Task<>() {
@@ -1227,9 +1257,8 @@ public class MainViewController {
                 this.updateStatusBar(this.fragmentationThread, Message.get("Status.canceled"));
                 //note: the export functions give a warning to the user should the fragment set be empty
                 this.mainView.getMainMenuBar().getExportMenu().setDisable(false);
-                this.fragmentationButton.setDisable(false);
+                //the fragmentation button is enabled again as soon as the fragmentation thread has terminated
                 this.cancelFragmentationButton.setVisible(false);
-                this.isFragmentationRunning = false;
                 MainViewController.LOGGER.info("Fragmentation cancelled by user.");
             });
             // see also how exceptions thrown in the task's sub-tasks are handled in startFragmentation()
@@ -1249,7 +1278,15 @@ public class MainViewController {
                             tmpCause);
                 });
             });
-            this.fragmentationThread = new Thread(this.parallelFragmentationMainTask);
+            Task<Void> tmpFragmentationTask = this.parallelFragmentationMainTask;
+            this.fragmentationThread = new Thread(() -> {
+                try {
+                    tmpFragmentationTask.run();
+                } finally {
+                    //run() only returns after the task has left the fragmentation service, also if it was cancelled
+                    Platform.runLater(() -> this.releaseFragmentationControlsAfterCancellation(tmpFragmentationTask));
+                }
+            });
             this.fragmentationThread.setName(ThreadType.FRAGMENTATION_THREAD.getThreadName());
             this.fragmentationThread.setUncaughtExceptionHandler(LogUtil.getUncaughtExceptionHandler());
             this.fragmentationThread.setPriority(Thread.currentThread().getPriority() - 2); //magic number, do not touch
