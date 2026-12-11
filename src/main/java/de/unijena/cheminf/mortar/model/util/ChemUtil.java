@@ -33,6 +33,7 @@ import org.openscience.cdk.aromaticity.Kekulization;
 import org.openscience.cdk.exception.CDKException;
 import org.openscience.cdk.interfaces.IAtom;
 import org.openscience.cdk.interfaces.IAtomContainer;
+import org.openscience.cdk.interfaces.IBond;
 import org.openscience.cdk.interfaces.IElement;
 import org.openscience.cdk.interfaces.IMolecularFormula;
 import org.openscience.cdk.interfaces.ISingleElectron;
@@ -98,8 +99,10 @@ public final class ChemUtil {
     /**
      * Creates a unique SMILES string out of the given atom container or returns null, if the creation was not possible.
      * If the SMILES could not be created in the first place, it is retried with a kekulized clone of the given atom
-     * container. Aromaticity information is encoded in the returned SMILES string, if there is any given. Unique SMILES
-     * codes do NOT encode stereochemistry by default! This can be turned on with the second parameter.
+     * container. If no Kekulé structure can be assigned, aromatic bonds without bond order are treated as single bonds
+     * in the clone, so that the SMILES can still be canonised with stereochemistry. Aromaticity information is encoded
+     * in the returned SMILES string, if there is any given. Unique SMILES codes do NOT encode stereochemistry by
+     * default! This can be turned on with the second parameter.
      *
      * @param anAtomContainer atom container the unique SMILES should be created of
      * @param isStereoChemEncoded whether stereochemistry should be encoded
@@ -112,8 +115,9 @@ public final class ChemUtil {
     /**
      * Creates a unique SMILES string out of the given atom container or returns null, if the creation was not possible.
      * If the SMILES could not be created in the first place, it is retried with a kekulized clone of the given atom
-     * container. Unique SMILES codes do NOT encode stereochemistry or aromaticity by default! This can be turned on
-     * with the parameters.
+     * container. If no Kekulé structure can be assigned and aromaticity is encoded, aromatic bonds without bond order
+     * are treated as single bonds in the clone, so that the SMILES can still be canonised with stereochemistry. Unique
+     * SMILES codes do NOT encode stereochemistry or aromaticity by default! This can be turned on with the parameters.
      *
      * @param anAtomContainer atom container the unique SMILES should be created of
      * @param isStereoChemEncoded whether stereochemistry should be encoded
@@ -140,9 +144,29 @@ public final class ChemUtil {
                     ChemUtil.LOGGER.log(Level.INFO, String.format("Added hydrogen atom to aromatic nitrogen atom to produce valid Kekule structure of molecule %s", (String) anAtomContainer.getProperty(Importer.MOLECULE_NAME_PROPERTY_KEY)));
                 } else {
                     IAtomContainer tmpAtomContainer = anAtomContainer.clone();
-                    Kekulization.kekulize(tmpAtomContainer);
+                    boolean tmpIsKekulized = true;
+                    try {
+                        Kekulization.kekulize(tmpAtomContainer);
+                    } catch (CDKException aKekulizationException) {
+                        if (!isAromaticityEncoded) {
+                            throw aKekulizationException;
+                        }
+                        //no Kekulé structure, e.g. an opened aromatic ring left by the Ertl algorithm that a following
+                        // pipeline step re-created from its aromatic SMILES (issue #281); unique SMILES with stereo are
+                        // canonised via the InChI numbering, which fails for bonds without bond order, so these are
+                        // passed as single bonds; the SMILES is still written with the aromatic symbols of the flags
+                        tmpAtomContainer = anAtomContainer.clone();
+                        for (IBond tmpBond : tmpAtomContainer.bonds()) {
+                            if (tmpBond.isAromatic() && (tmpBond.getOrder() == null || tmpBond.getOrder() == IBond.Order.UNSET)) {
+                                tmpBond.setOrder(IBond.Order.SINGLE);
+                            }
+                        }
+                        tmpIsKekulized = false;
+                    }
                     tmpSmiles = SmilesGenerator.create(tmpAtomContainer, tmpFlavor, new int[anAtomContainer.getAtomCount()]);
-                    ChemUtil.LOGGER.log(Level.INFO, String.format("Kekulized molecule %s", anAtomContainer.getProperty(Importer.MOLECULE_NAME_PROPERTY_KEY)));
+                    if (tmpIsKekulized) {
+                        ChemUtil.LOGGER.log(Level.INFO, String.format("Kekulized molecule %s", anAtomContainer.getProperty(Importer.MOLECULE_NAME_PROPERTY_KEY)));
+                    }
                 }
             }
         } catch (CDKException | NullPointerException | IllegalArgumentException | CloneNotSupportedException | ArrayIndexOutOfBoundsException anException){
