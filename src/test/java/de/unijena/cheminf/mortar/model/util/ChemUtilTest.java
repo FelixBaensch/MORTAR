@@ -27,6 +27,8 @@ package de.unijena.cheminf.mortar.model.util;
 
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
+import org.openscience.cdk.exception.CDKException;
+import org.openscience.cdk.interfaces.IAtom;
 import org.openscience.cdk.interfaces.IAtomContainer;
 import org.openscience.cdk.io.MDLV2000Reader;
 import org.openscience.cdk.silent.SilentChemObjectBuilder;
@@ -41,6 +43,7 @@ import java.io.FileReader;
 import java.net.URL;
 import java.nio.file.Paths;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.Objects;
 import java.util.regex.Pattern;
@@ -235,5 +238,38 @@ class ChemUtilTest {
             tmpFormula = ChemUtil.generateMolecularFormula(tmpMolecule);
             Assertions.assertEquals(tmpExpectedFormulas[i], tmpFormula);
         }
+    }
+
+    /**
+     * Tests the unique SMILES creation with stereochemistry for a fragment with aromatic bonds without bond order, see
+     * issue #281. The Ertl algorithm leaves the remnant ccc1C[C@@H]2CCCC[C@H]2Cc1c of C1CC[C@H]2Cc3cnccc3C[C@@H]2C1,
+     * an opened aromatic ring with an odd number of aromatic atoms, so that a following pipeline step re-creates it
+     * from its SMILES without a Kekulé structure. Its unique SMILES must still encode the stereochemistry, be the
+     * same as the one created from the fragment with bond orders in the first step (see also
+     * PipelineNonKekulizableFragmentTest), and be independent of the atom order. Without aromaticity, no SMILES can be
+     * created for it.
+     */
+    @Test
+    void testCreateUniqueSmilesWithStereoForAromaticBondsWithoutBondOrder() throws Exception {
+        String tmpRemnantSmiles = "ccc1C[C@@H]2CCCC[C@H]2Cc1c";
+        Assertions.assertThrows(CDKException.class, () -> ChemUtil.parseSmilesToAtomContainer(tmpRemnantSmiles, true, false));
+        IAtomContainer tmpRemnant = ChemUtil.parseSmilesToAtomContainer(tmpRemnantSmiles, false, false);
+        Assertions.assertEquals(tmpRemnantSmiles, ChemUtil.createUniqueSmiles(tmpRemnant, true));
+        //without aromaticity, the SMILES needs a Kekulé structure, so none can be created
+        Assertions.assertNull(ChemUtil.createUniqueSmiles(tmpRemnant, true, false));
+        //same molecule with the atoms in reversed order
+        IAtomContainer tmpReversedRemnant = tmpRemnant.clone();
+        List<IAtom> tmpAtoms = new ArrayList<>(tmpReversedRemnant.getAtomCount());
+        tmpReversedRemnant.atoms().forEach(tmpAtoms::add);
+        Collections.reverse(tmpAtoms);
+        tmpReversedRemnant.setAtoms(tmpAtoms.toArray(new IAtom[0]));
+        String tmpReversedSmiles = SmilesGenerator.create(tmpReversedRemnant, SmiFlavor.Stereo | SmiFlavor.UseAromaticSymbols, new int[tmpReversedRemnant.getAtomCount()]);
+        Assertions.assertNotEquals(tmpRemnantSmiles, tmpReversedSmiles);
+        Assertions.assertEquals(tmpRemnantSmiles, ChemUtil.createUniqueSmiles(ChemUtil.parseSmilesToAtomContainer(tmpReversedSmiles, false, false), true));
+        //a different stereoisomer must get a different unique SMILES
+        String tmpOtherStereoisomerSmiles = ChemUtil.createUniqueSmiles(ChemUtil.parseSmilesToAtomContainer("ccc1C[C@H]2CCCC[C@H]2Cc1c", false, false), true);
+        Assertions.assertNotNull(tmpOtherStereoisomerSmiles);
+        Assertions.assertTrue(tmpOtherStereoisomerSmiles.contains("@"));
+        Assertions.assertNotEquals(tmpRemnantSmiles, tmpOtherStereoisomerSmiles);
     }
 }
