@@ -28,6 +28,7 @@ package de.unijena.cheminf.mortar.model.util;
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 import org.openscience.cdk.interfaces.IAtomContainer;
+import org.openscience.cdk.interfaces.IBond;
 import org.openscience.cdk.io.MDLV2000Reader;
 import org.openscience.cdk.silent.SilentChemObjectBuilder;
 import org.openscience.cdk.smiles.SmiFlavor;
@@ -44,6 +45,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 import java.util.regex.Pattern;
+import java.util.stream.StreamSupport;
 
 /**
  * Tests for the utility functions in ChemUtil.
@@ -235,5 +237,40 @@ class ChemUtilTest {
             tmpFormula = ChemUtil.generateMolecularFormula(tmpMolecule);
             Assertions.assertEquals(tmpExpectedFormulas[i], tmpFormula);
         }
+    }
+
+    /**
+     * A fragment with an opened aromatic ring that has no Kekule structure gets no InChI, so a unique SMILES with
+     * stereo information cannot be created for it and it used to be dropped. It must still get a unique SMILES, with
+     * the stereochemistry dropped and a warning logged. See issue #281.
+     */
+    @Test
+    void testCreateUniqueSmilesWithStereoForNonKekulizableAromaticRemnant() throws Exception {
+        String tmpRemnantSmiles = "ccc1C[C@@H]2CCCC[C@H]2Cc1c";
+        IAtomContainer tmpAtomContainer = ChemUtil.parseSmilesToAtomContainer(tmpRemnantSmiles, false, false);
+        Assertions.assertEquals(2, StreamSupport.stream(tmpAtomContainer.stereoElements().spliterator(), false).count(),
+                "the remnant should carry the two stereo elements of the input molecule");
+        Assertions.assertTrue(StreamSupport.stream(tmpAtomContainer.bonds().spliterator(), false)
+                        .anyMatch(aBond -> aBond.isAromatic() && aBond.getOrder() == IBond.Order.UNSET),
+                "the opened aromatic ring should keep aromatic bonds without bond order");
+        String tmpSmilesWithStereo = ChemUtil.createUniqueSmiles(tmpAtomContainer, true);
+        Assertions.assertNotNull(tmpSmilesWithStereo,
+                "the fragment must not be dropped just because its unique SMILES cannot encode stereo information");
+        Assertions.assertEquals(ChemUtil.createUniqueSmiles(tmpAtomContainer, false), tmpSmilesWithStereo,
+                "the fallback is the unique SMILES without stereo information");
+        IAtomContainer tmpReparsedAtomContainer = ChemUtil.parseSmilesToAtomContainer(tmpSmilesWithStereo, false, false);
+        Assertions.assertEquals(tmpSmilesWithStereo, ChemUtil.createUniqueSmiles(tmpReparsedAtomContainer, true),
+                "the fallback SMILES should be stable when it is parsed again and regenerated");
+    }
+
+    /**
+     * The stereo fallback must not touch molecules whose unique SMILES with stereo information can be created.
+     */
+    @Test
+    void testCreateUniqueSmilesWithStereoKeepsStereoOfKekulizableMolecule() throws Exception {
+        IAtomContainer tmpAtomContainer = ChemUtil.parseSmilesToAtomContainer("C[C@H](N)C(=O)O", true, false);
+        String tmpSmiles = ChemUtil.createUniqueSmiles(tmpAtomContainer, true);
+        Assertions.assertNotNull(tmpSmiles);
+        Assertions.assertTrue(tmpSmiles.contains("@"), "stereochemistry should still be encoded, but was: " + tmpSmiles);
     }
 }

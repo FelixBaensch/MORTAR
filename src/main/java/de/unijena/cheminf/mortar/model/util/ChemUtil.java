@@ -113,7 +113,9 @@ public final class ChemUtil {
      * Creates a unique SMILES string out of the given atom container or returns null, if the creation was not possible.
      * If the SMILES could not be created in the first place, it is retried with a kekulized clone of the given atom
      * container. Unique SMILES codes do NOT encode stereochemistry or aromaticity by default! This can be turned on
-     * with the parameters.
+     * with the parameters. If stereochemistry is requested but no unique SMILES with stereo information can be
+     * created, e.g. because the container has aromatic bonds without bond order and therefore no InChI, the
+     * stereochemistry is dropped and a warning is logged instead of returning null.
      *
      * @param anAtomContainer atom container the unique SMILES should be created of
      * @param isStereoChemEncoded whether stereochemistry should be encoded
@@ -128,20 +130,45 @@ public final class ChemUtil {
         if (isStereoChemEncoded && anAtomContainer.stereoElements().iterator().hasNext()) {
             tmpFlavor = tmpFlavor | SmiFlavor.Stereo;
         }
+        String tmpSmiles = ChemUtil.createSmiles(anAtomContainer, tmpFlavor);
+        if (tmpSmiles == null && (tmpFlavor & SmiFlavor.Stereo) != 0) {
+            // Unique SMILES with stereochemistry are canonized via the InChI numbering, and no InChI can be
+            // generated for a container with aromatic bonds that have no bond order, e.g. an opened aromatic ring
+            // left by a fragmenter whose remnant has no Kekule structure. Such a fragment would be lost completely,
+            // so it is written without stereochemistry instead; stereoisomers of this one fragment are then
+            // represented by the same unique SMILES and end up in a single fragment.
+            tmpSmiles = ChemUtil.createSmiles(anAtomContainer, tmpFlavor & ~SmiFlavor.Stereo);
+            if (tmpSmiles != null) {
+                ChemUtil.LOGGER.log(Level.WARNING, String.format("Dropped the stereochemistry of molecule %s because it has aromatic bonds without bond order and no unique SMILES with stereo information could be created for it", anAtomContainer.getProperty(Importer.MOLECULE_NAME_PROPERTY_KEY)));
+            }
+        }
+        return tmpSmiles;
+    }
+
+    /**
+     * Creates a SMILES string of the given atom container with exactly the given flavor, or returns null if that was
+     * not possible. If the generation fails, it is retried with a repaired aromatic nitrogen atom or with a kekulized
+     * clone of the given atom container before giving up.
+     *
+     * @param anAtomContainer atom container the SMILES should be created of
+     * @param aFlavor the SmilesGenerator flavor to use
+     * @return SMILES of the given atom container or 'null' if no creation was possible
+     */
+    private static String createSmiles(IAtomContainer anAtomContainer, int aFlavor) {
         String tmpSmiles = null;
         try {
             try {
-                tmpSmiles = SmilesGenerator.create(anAtomContainer, tmpFlavor, new int[anAtomContainer.getAtomCount()]);
+                tmpSmiles = SmilesGenerator.create(anAtomContainer, aFlavor, new int[anAtomContainer.getAtomCount()]);
             } catch (CDKException anException) {
                 String tmpFixedSmiles = ChemUtil.fixAromaticNitrogenAndCreateSMILES(anAtomContainer);
                 if (tmpFixedSmiles != null) {
                     IAtomContainer tmpFixedMol = ChemUtil.parseSmilesToAtomContainer(tmpFixedSmiles, true, false);
-                    tmpSmiles = SmilesGenerator.create(tmpFixedMol, tmpFlavor, new int[tmpFixedMol.getAtomCount()]);
+                    tmpSmiles = SmilesGenerator.create(tmpFixedMol, aFlavor, new int[tmpFixedMol.getAtomCount()]);
                     ChemUtil.LOGGER.log(Level.INFO, String.format("Added hydrogen atom to aromatic nitrogen atom to produce valid Kekule structure of molecule %s", (String) anAtomContainer.getProperty(Importer.MOLECULE_NAME_PROPERTY_KEY)));
                 } else {
                     IAtomContainer tmpAtomContainer = anAtomContainer.clone();
                     Kekulization.kekulize(tmpAtomContainer);
-                    tmpSmiles = SmilesGenerator.create(tmpAtomContainer, tmpFlavor, new int[anAtomContainer.getAtomCount()]);
+                    tmpSmiles = SmilesGenerator.create(tmpAtomContainer, aFlavor, new int[anAtomContainer.getAtomCount()]);
                     ChemUtil.LOGGER.log(Level.INFO, String.format("Kekulized molecule %s", anAtomContainer.getProperty(Importer.MOLECULE_NAME_PROPERTY_KEY)));
                 }
             }
