@@ -35,3 +35,34 @@ jobs:
       uses: gradle/actions/setup-gradle@v6
     - name: Build with Gradle
       run: ./gradlew build
+
+  # Runs the tests on Linux on arm64 as well. Some problems only show up on arm64, e.g. the tests that start the JavaFX
+  # toolkit failed there because JavaFX loaded the x86_64 natives from the class path (#282). The deployment workflow
+  # runs the tests on Windows and on macOS (Intel and arm64), but packages nothing for Linux on arm64, so no other job
+  # covers it.
+  test-linux-arm64:
+
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 45
+
+    steps:
+    - uses: actions/checkout@v7
+    - name: Set up JDK 21
+      uses: actions/setup-java@v6
+      with:
+        java-version: '21'
+        distribution: 'temurin'
+    - name: Change wrapper permissions
+      run: chmod +x ./gradlew
+    - name: Set up Gradle
+      uses: gradle/actions/setup-gradle@v6
+    - name: Run the tests
+      id: tests
+      run: ./gradlew --stacktrace test
+    - name: Upload the test reports
+      if: ${{ failure() && steps.tests.outcome == 'failure' }}
+      uses: actions/upload-artifact@v7
+      with:
+        name: test-reports-ubuntu-24.04-arm
+        path: build/reports/tests/test
+        retention-days: 30
