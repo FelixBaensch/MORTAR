@@ -84,28 +84,16 @@ javafx {
     modules = listOf("javafx.base","javafx.graphics", "javafx.controls", "javafx.swing")
 }
 
-/**
- * JavaFX classifier of the platform the build runs on, e.g. "mac-aarch64" on Apple silicon.
- */
-val hostJavaFxClassifier: String = run {
-    val tmpOsName = System.getProperty("os.name").lowercase()
-    val tmpIsAarch64 = System.getProperty("os.arch").lowercase().let { it == "aarch64" || it == "arm64" }
-    when {
-        tmpOsName.contains("win") -> "win"
-        tmpOsName.contains("mac") -> if (tmpIsAarch64) "mac-aarch64" else "mac"
-        else -> if (tmpIsAarch64) "linux-aarch64" else "linux"
-    }
-}
-
 tasks.test {
     useJUnitPlatform()
     // The JavaFX jars of all platforms are dependencies (for the installers), and on the class path the x86_64 jars come
     // before the aarch64 ones. A test that starts the JavaFX toolkit then extracts the x86_64 natives (prism) into the
     // shared user cache ~/.openjfx/cache/<version>/aarch64 on arm64 machines, where they cannot be loaded: the test fails
     // with "No toolkit found", and every later JavaFX start from that cache, e.g. MORTAR started from the IDE, fails as
-    // well. Like the installers, the tests therefore only get the JavaFX jars of the platform they run on.
+    // well. Like the installers, the tests therefore only get the JavaFX jars of the platform they run on, i.e. the
+    // platform the JavaFX plugin detected (or was set to) for the run task.
     val tmpPlatformJarRegex = Regex("-(win|linux|mac|linux-aarch64|mac-aarch64)\\.jar$")
-    val tmpHostClassifier = hostJavaFxClassifier
+    val tmpHostClassifier = javafx.platform.classifier
     classpath = classpath.filter { aFile ->
         !aFile.name.startsWith("javafx-") || !tmpPlatformJarRegex.containsMatchIn(aFile.name)
                 || aFile.name.endsWith("-$tmpHostClassifier.jar")
