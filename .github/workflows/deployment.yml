@@ -268,13 +268,15 @@ jobs:
           retention-days: 30
 
   build-fat-jars:
-    runs-on: ubuntu-latest
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     strategy:
-      fail-fast: false
       matrix:
+        os: [ ubuntu-latest , ubuntu-24.04-arm ] #the latter one is Arm64 architecture
         java: [ '21.0.1' ]
-    name: 'fat-jars'
+      fail-fast: false
+    # the x86_64 job keeps the former job name "fat-jars"
+    name: ${{ matrix.os == 'ubuntu-24.04-arm' && 'fat-jars-aarch64' || 'fat-jars' }}
     steps:
       - name: Git checkout
         uses: actions/checkout@v7
@@ -290,8 +292,10 @@ jobs:
       - name: Grant execute permission for gradlew
         run: chmod +x gradlew
       - name: Build fatJar with Gradle
+        if: matrix.os == 'ubuntu-latest'
         run: ./gradlew --info --stacktrace fatJar
       - name: Upload JAR as an artifact
+        if: matrix.os == 'ubuntu-latest'
         uses: actions/upload-artifact@v7
         with:
           name: MORTAR-fat-${{ env.APP_VERSION }}.jar
@@ -299,11 +303,29 @@ jobs:
           retention-days: 30
           compression-level: 0 # no compression since it makes no difference
       - name: Build fatJarAarch64 with Gradle
+        if: matrix.os == 'ubuntu-24.04-arm'
         run: ./gradlew --info --stacktrace fatJarAarch64
       - name: Upload Aarch64 JAR as an artifact
+        if: matrix.os == 'ubuntu-24.04-arm'
         uses: actions/upload-artifact@v7
         with:
           name: MORTAR-fat-aarch64-${{ env.APP_VERSION }}.jar
           path: ./build/libs/MORTAR-fat-aarch64-${{ env.APP_VERSION }}.jar
           retention-days: 30
           compression-level: 0 # no compression since it makes no difference
+      # Runs the tests on Linux on arm64 (see the build-macos job for why every packaging job tests its platform). The
+      # aarch64 fat jar is the only package for Linux on arm64, so no other job covers it. The x86_64 job skips the
+      # tests, because the build-linux job already runs them on the same platform with the same JDK. It runs last and
+      # also after a failed build step, so that a failing test neither withholds the jar nor hides a build error, and
+      # vice versa.
+      - name: Run the tests
+        id: tests
+        if: ${{ !cancelled() && matrix.os == 'ubuntu-24.04-arm' }}
+        run: ./gradlew --stacktrace test
+      - name: Upload the test reports
+        if: ${{ failure() && steps.tests.outcome == 'failure' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: test-reports-${{ matrix.os }}
+          path: build/reports/tests/test
+          retention-days: 30
