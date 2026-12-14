@@ -1025,12 +1025,9 @@ public class MainViewController {
             tmpFragmentationAlgorithmComboBox.getItems().add(tmpFragmenter.getFragmentationAlgorithmDisplayName());
         }
         tmpFragmentationAlgorithmComboBox.setVisibleRowCount(tmpFragmentationAlgorithmComboBox.getItems().size());
-        //same width as two standard buttons next to each other, like the export buttons at this position in the
-        // fragments tab
-        double tmpComboBoxWidth = GuiDefinitions.GUI_BUTTON_WIDTH_VALUE * 2 + GuiDefinitions.GUI_SPACING_VALUE;
-        tmpFragmentationAlgorithmComboBox.setPrefWidth(tmpComboBoxWidth);
-        tmpFragmentationAlgorithmComboBox.setMinWidth(tmpComboBoxWidth);
-        tmpFragmentationAlgorithmComboBox.setMaxWidth(tmpComboBoxWidth);
+        tmpFragmentationAlgorithmComboBox.setPrefWidth(GuiDefinitions.GUI_SETTING_COMBO_BOX_PREF_WIDTH_VALUE);
+        tmpFragmentationAlgorithmComboBox.setMinWidth(GuiDefinitions.GUI_SETTING_COMBO_BOX_PREF_WIDTH_VALUE);
+        tmpFragmentationAlgorithmComboBox.setMaxWidth(GuiDefinitions.GUI_SETTING_COMBO_BOX_PREF_WIDTH_VALUE);
         tmpFragmentationAlgorithmComboBox.setPrefHeight(GuiDefinitions.GUI_BUTTON_HEIGHT_VALUE);
         tmpFragmentationAlgorithmComboBox.setTooltip(GuiUtil.createTooltip(Message.get("MainTabPane.moleculesTab.fragmentationAlgorithmComboBox.tooltip")));
         //bidirectional bindings use weak listeners, so the box of a discarded molecules tab does not stay registered
