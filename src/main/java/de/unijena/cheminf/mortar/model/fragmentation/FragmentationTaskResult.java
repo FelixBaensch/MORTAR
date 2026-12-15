@@ -29,7 +29,8 @@ package de.unijena.cheminf.mortar.model.fragmentation;
  * Data record class for detailed fragmentation task results reporting.
  *
  * @param exceptionsCount                     Nr. of exceptions that happened during molecule fragmentation.
- * @param moleculeProducedNoFragmentsCount    Nr. of molecules that were successfully(!) fragmented but produced no fragments.
+ * @param moleculeProducedNoFragmentsCount    Nr. of molecules that were successfully(!) fragmented but produced no fragments
+ *                                            (including molecules for whose fragments no SMILES code could be generated at all).
  * @param moleculeProducedFragmentsCount      Nr. of molecules that were successfully(!) fragmented and produced fragments (to check whether all molecules are accounted for).
  * @param moleculeFailedGetAtomContainerCount Nr. of molecules that gave no atom container.
  * @param filteredMoleculesCount              Nr. of molecules that were filtered according to the respective fragmentation algorithm method.

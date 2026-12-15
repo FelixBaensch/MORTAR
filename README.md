@@ -134,11 +134,14 @@ command line:
 </p>
 
 ```shell
-sudo dpkg -i <path to>MORTAR-1.7.0.deb
+sudo apt install ./MORTAR-1.7.0.deb
 ```
 
-Execute the command in the directory where the package is situated or use its explicit 
-path instead of ```<path to>```.
+Execute the command in the directory where the package is situated or replace ```./``` 
+with the path to the package. Unlike ```dpkg -i```, ```apt install``` also installs the 
+packages MORTAR depends on (e.g., ```xdg-utils``` for the apps menu entry). Keep the 
+```./``` or another path before the file name, otherwise ```apt``` looks for a package 
+with this name in the package sources instead of installing the file.
 The package is configured to allocate up to 4 gigabytes of RAM to MORTAR. Should 
 you want to assign more memory to analyse bigger data sets or should this 
 installation not work for you, you can run MORTAR directly from the command line 
@@ -154,11 +157,12 @@ command line:
 </p>
 
 ```shell
-sudo rpm -i <path to>MORTAR-1.7.0.rpm
+sudo dnf install ./MORTAR-1.7.0.rpm
 ```
 
-Execute the command in the directory where the package is situated or use its explicit
-path instead of ```<path to>```.
+Execute the command in the directory where the package is situated or replace ```./```
+with the path to the package. Unlike ```rpm -i```, ```dnf install``` also installs the
+packages MORTAR depends on (e.g., ```xdg-utils``` for the apps menu entry).
 The package is configured to allocate up to 4 gigabytes of RAM to MORTAR. Should
 you want to assign more memory to analyse bigger data sets or should this
 installation not work for you, you can run MORTAR directly from the command line
@@ -217,8 +221,11 @@ If you are not sure about the contribution process, please contact us via email,
 * JavaFX version 21.0.1
   * [Open JavaFX](https://openjfx.io)
   * GNU General Public License (GPL) Version 2
-* Chemistry Development Kit (CDK) version 2.13
+* Chemistry Development Kit (CDK) version 2.14.1
     * [Chemistry Development Kit on GitHub](https://cdk.github.io/)
+    * License: GNU Lesser General Public License 2.1
+* CDK-Scaffold version 2.14
+    * [CDK-Scaffold on GitHub](https://github.com/cdk/cdk-scaffold)
     * License: GNU Lesser General Public License 2.1
 * MolWURCS version 0.12.1
   * [MolWURCS GitLab repository](https://gitlab.com/glycoinfo/molwurcs)

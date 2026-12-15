@@ -27,7 +27,13 @@
 <tools>
     <externalTool>
         <name>Chemistry Development Kit (CDK)</name>
-        <version>2.13</version>
+        <version>2.14.1</version>
+        <author>CDK Community</author>
+        <license>LGPL v2.1</license>
+    </externalTool>
+    <externalTool>
+        <name>CDK-Scaffold</name>
+        <version>2.14</version>
         <author>CDK Community</author>
         <license>LGPL v2.1</license>
     </externalTool>

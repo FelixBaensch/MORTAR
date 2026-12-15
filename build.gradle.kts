@@ -50,6 +50,8 @@ dependencies {
     implementation(libs.cdkStandard)
     implementation(libs.cdkValencycheck)
     implementation(libs.cdkFragment)
+    // not used directly, aligns the cdk-cip version MolWURCS brings along (2.10) with the other CDK modules
+    runtimeOnly(libs.cdkCip)
     implementation(libs.cdkScaffold)
     //</editor-fold>
     implementation(libs.molWURCS)
@@ -84,6 +86,18 @@ javafx {
 
 tasks.test {
     useJUnitPlatform()
+    // The JavaFX jars of all platforms are dependencies (for the installers), and on the class path the x86_64 jars come
+    // before the aarch64 ones. A test that starts the JavaFX toolkit then extracts the x86_64 natives (prism) into the
+    // shared user cache ~/.openjfx/cache/<version>/aarch64 on arm64 machines, where they cannot be loaded: the test fails
+    // with "No toolkit found", and every later JavaFX start from that cache, e.g. MORTAR started from the IDE, fails as
+    // well. Like the installers, the tests therefore only get the JavaFX jars of the platform they run on, i.e. the
+    // platform the JavaFX plugin detected (or was set to) for the run task.
+    val tmpPlatformJarRegex = Regex("-(win|linux|mac|linux-aarch64|mac-aarch64)\\.jar$")
+    val tmpHostClassifier = javafx.platform.classifier
+    classpath = classpath.filter { aFile ->
+        !aFile.name.startsWith("javafx-") || !tmpPlatformJarRegex.containsMatchIn(aFile.name)
+                || aFile.name.endsWith("-$tmpHostClassifier.jar")
+    }
     testLogging {
         events = setOf(
             org.gradle.api.tasks.testing.logging.TestLogEvent.PASSED,
@@ -153,9 +167,16 @@ val fatJarAarch64 by createFatJarTask(
 //</editor-fold>
 
 tasks.jar {
+    val tmpRuntimeClasspath = configurations.runtimeClasspath
     manifest {
         attributes(
-            "Main-Class" to providers.gradleProperty("mainClassName").get()
+            "Main-Class" to providers.gradleProperty("mainClassName").get(),
+            // The jpackage launcher of the macOS and Linux installers starts this jar with "java -jar", which ignores
+            // every other class path setting, so the dependency jars next to it must be listed here. Jars missing at
+            // runtime (the JavaFX jars of other platforms) are skipped by the JVM.
+            "Class-Path" to tmpRuntimeClasspath.map { aConfiguration ->
+                aConfiguration.files.joinToString(" ") { aFile -> aFile.name }
+            }
         )
     }
 }

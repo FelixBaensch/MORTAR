@@ -130,9 +130,12 @@ MORTAR is a Java+Gradle project. To set up a local development environment:
    
    The Gradle distribution commands (e.g. `installDist` etc.) are configured to include 
    a specific Java Runtime Environment (JRE) which is supposed to be used in generated execution scripts.
-   For this to work, you need to create an `AdoptOpenJDK\jdk-21.0.1_12_jre` folder in the repository root directory and 
-   put the JRE with the specified version into it (i.e. sub-folders of `AdoptOpenJDK\jdk-21.0.1_12_jre` need to be 
+   For this to work, you need to create an `AdoptOpenJDK\<JRE directory name>` folder in the repository root directory and 
+   put the JRE with the specified version into it (i.e. sub-folders of `AdoptOpenJDK\<JRE directory name>` need to be 
    `bin`, `conf`, `legal`, `lib`, etc.).
+   The JRE directory name must be exactly the value of `local.deploy.win.jre.dir.name` in 
+   `build-logic/src/main/resources/messages/MortarBundle.properties` (currently `jdk-21.0.1_12_jre`), because the 
+   generated Windows start scripts point to a folder with that name.
    If you are only going to use our custom deployment Gradle tasks (e.g. `localWinDeploy` etc.), you do not need to download the JRE manually, the tasks
    will take care of it automatically.
 
