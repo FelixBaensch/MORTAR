@@ -870,7 +870,7 @@ public class FragmentationService {
         this.fragments = null;
         this.currentFragmentationName = null;
     }
-
+    //
     /**
      * Clears all fragments of a specific fragmentation by the name of the fragmentation.
      * This is only necessary if the fragmentation is the last one that was executed because
@@ -880,7 +880,7 @@ public class FragmentationService {
      */
     public void clearFragmentation(String aFragmentationName) {
         this.existingFragmentations.remove(aFragmentationName);
-        if (this.currentFragmentationName != null &&  this.currentFragmentationName.equals(aFragmentationName)) {
+        if (this.currentFragmentationName != null && this.currentFragmentationName.equals(aFragmentationName)) {
             this.fragments = null;
         }
     }

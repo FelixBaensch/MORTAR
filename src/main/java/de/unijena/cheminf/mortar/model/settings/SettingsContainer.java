@@ -169,7 +169,10 @@ public class SettingsContainer {
 
     @Deprecated
     private SimpleBooleanProperty keepLastFragmentSetting;
-
+    /**
+     * Property of the setting whether a warning is shown before data is lost, e.g. when fragmentation result tabs are
+     * closed, a new molecule set is imported, or the application is closed.
+     */
     private SimpleBooleanProperty showDataWillBeLostWarningSetting;
     /**
      * List of setting to display in the general settings dialogue; excludes recent directory path because this is only
@@ -710,7 +713,7 @@ public class SettingsContainer {
      * to the list of settings for display to the user.
      */
     private void initialiseSettings() {
-        int tmpNumberOfSettings = NUMBER_OF_SETTINGS;
+        int tmpNumberOfSettings = SettingsContainer.NUMBER_OF_SETTINGS;
         int tmpInitialCapacityForSettingNameMaps = CollectionUtil.calculateInitialHashCollectionCapacity(
                 tmpNumberOfSettings,
                 BasicDefinitions.DEFAULT_HASH_COLLECTION_LOAD_FACTOR);

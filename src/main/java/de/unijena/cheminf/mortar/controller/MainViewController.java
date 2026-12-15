@@ -460,25 +460,37 @@ public class MainViewController {
                     Message.get("MainViewController.Warning.FragmentationRunning.Header"),
                     Message.get("MainViewController.Warning.FragmentationRunning.Content"));
             return tmpConfirmationResult == ButtonType.OK;
-
-        } else if (this.settingsContainer.getShowDataWillBeLostWarningSetting()) {
-            GuiUtil.CheckboxAndButtonResult tmpCheckboxAndConfirmationResult = GuiUtil.guiConfirmationAlertWithCheckbox(
-                    Message.get("MainViewController.Warning.DataLoss.Title"),
-                    Message.get("MainViewController.Warning.DataLoss.Header"),
-                    Message.get("MainViewController.Warning.DataLoss.Content"),
-                    Message.get("SettingsContainer.showDataWillBeLostWarning.checkbox.text")
-            );
-            if (tmpCheckboxAndConfirmationResult.buttonType() != ButtonType.OK) {
-                return false;
-            }
-            if (tmpCheckboxAndConfirmationResult.checkboxChecked()) {
-                // NOTE: This setting can only be reactivated via the global settings.
-                this.settingsContainer.setShowDataWillBeLostWarningSetting(false);
-            }
-            return true;
         } else {
+            return this.isDataLossConfirmed("MainViewController.Warning.DataLoss");
+        }
+    }
+    //
+    /**
+     * Opens a dialog to warn the user that data will be lost, if this warning is activated in the settings. The
+     * dialog contains a checkbox to deactivate the warning, which can only be reactivated via the global settings.
+     *
+     * @param aMessageKeyPrefix prefix of the message keys for the title, header, and content of the dialog, which
+     *                          are expected to end with ".Title", ".Header", and ".Content", respectively
+     * @return true if "OK" was clicked or the warning is deactivated, false for "Cancel"
+     */
+    private boolean isDataLossConfirmed(String aMessageKeyPrefix) {
+        if (!this.settingsContainer.getShowDataWillBeLostWarningSetting()) {
             return true;
         }
+        GuiUtil.CheckboxAndButtonResult tmpCheckboxAndConfirmationResult = GuiUtil.guiConfirmationAlertWithCheckbox(
+                Message.get(aMessageKeyPrefix + ".Title"),
+                Message.get(aMessageKeyPrefix + ".Header"),
+                Message.get(aMessageKeyPrefix + ".Content"),
+                Message.get("SettingsContainer.showDataWillBeLostWarning.checkbox.text")
+        );
+        if (tmpCheckboxAndConfirmationResult.buttonType() != ButtonType.OK) {
+            return false;
+        }
+        if (tmpCheckboxAndConfirmationResult.checkboxChecked()) {
+            // NOTE: This setting can only be reactivated via the global settings.
+            this.settingsContainer.setShowDataWillBeLostWarningSetting(false);
+        }
+        return true;
     }
     //
     /**
@@ -667,7 +679,8 @@ public class MainViewController {
             return;
         }
         List<FragmentDataModel> tmpFragmentsList = new ArrayList<>(this.mapOfFragmentDataModelLists.get(tmpFragmentationName));
-        if (tmpFragmentsList.isEmpty()) {
+        //the items CSV export also lists the molecules that yielded no fragments, all other exports need fragments
+        if (tmpFragmentsList.isEmpty() && anExportType != Exporter.ExportTypes.ITEM_CSV_FILE) {
             GuiUtil.guiMessageAlert(
                     Alert.AlertType.INFORMATION,
                     Message.get("Exporter.MessageAlert.NoDataAvailable.title"),
@@ -703,7 +716,7 @@ public class MainViewController {
         if ((anExportType.equals(Exporter.ExportTypes.FRAGMENT_PDB_FILE)
                 || anExportType.equals(Exporter.ExportTypes.FRAGMENT_SINGLE_SD_FILE)
                 || anExportType.equals(Exporter.ExportTypes.FRAGMENT_MULTIPLE_SD_FILES))
-                && (!ChemUtil.checkMoleculeListForCoordinates(this.getItemsListOfSelectedFragmentationByTabId(TabNames.FRAGMENTS)))) {
+                && (!ChemUtil.checkMoleculeListForCoordinates(tmpFragmentsList))) {
             ButtonType tmpConfirmationResult = GuiUtil.guiYesNoCancelConfirmationAlert(
                     Message.get("Exporter.FragmentsTab.ConfirmationAlert.No3dInformationAvailable.title"),
                     Message.get("Exporter.FragmentsTab.ConfirmationAlert.No3dInformationAvailable.header"),
@@ -1305,7 +1318,6 @@ public class MainViewController {
         tmpFragmentsTab.setOnOverview(() -> this.openOverviewView(OverviewViewController.DataSources.FRAGMENTS_TAB));
         tmpFragmentsTab.setOnHistogram(this::openHistogramView);
         tmpFragmentsTab.bindCancelButtonVisibility(this.isExportRunningProperty);
-        int tmpRowsPerPage = this.settingsContainer.getRowsPerPageSetting();
         tmpFragmentsDataTableView.addTableViewHeightListener(this.settingsContainer);
         tmpFragmentsDataTableView.getCopyMenuItem().setOnAction(event -> GuiUtil.copySelectedTableViewCellsToClipboard(tmpFragmentsDataTableView));
         tmpFragmentsDataTableView.getOverviewViewMenuItem().setOnAction(event -> this.openOverviewView(OverviewViewController.DataSources.PARENT_MOLECULES_SAMPLE));
@@ -1346,20 +1358,9 @@ public class MainViewController {
             aClosingEvent.consume();
             return;
         }
-        if (this.settingsContainer.getShowDataWillBeLostWarningSetting()) {
-            GuiUtil.CheckboxAndButtonResult tmpCheckboxAndConfirmationResult = GuiUtil.guiConfirmationAlertWithCheckbox(
-                    Message.get("MainViewController.Warning.CloseAllTabs.Title"),
-                    Message.get("MainViewController.Warning.CloseAllTabs.Header"),
-                    Message.get("MainViewController.Warning.CloseAllTabs.Content"),
-                    Message.get("SettingsContainer.showDataWillBeLostWarning.checkbox.text")
-            );
-            if (tmpCheckboxAndConfirmationResult.buttonType() != ButtonType.OK) {
-                aClosingEvent.consume();
-                return;
-            }
-            if (tmpCheckboxAndConfirmationResult.checkboxChecked()) {
-                this.settingsContainer.setShowDataWillBeLostWarningSetting(false);
-            }
+        if (!this.isDataLossConfirmed("MainViewController.Warning.CloseAllTabs")) {
+            aClosingEvent.consume();
+            return;
         }
         for (int i = this.mainTabPane.getTabs().size() - 1; i >= 0; i--) {
             Tab tmpTab = this.mainTabPane.getTabs().get(i);
@@ -1393,20 +1394,9 @@ public class MainViewController {
             aClosingEvent.consume();
             return;
         }
-        if (this.settingsContainer.getShowDataWillBeLostWarningSetting()) {
-            GuiUtil.CheckboxAndButtonResult tmpCheckboxAndConfirmationResult = GuiUtil.guiConfirmationAlertWithCheckbox(
-                    Message.get("MainViewController.Warning.CloseTab.Title"),
-                    Message.get("MainViewController.Warning.CloseTab.Header"),
-                    Message.get("MainViewController.Warning.CloseTab.Content"),
-                    Message.get("SettingsContainer.showDataWillBeLostWarning.checkbox.text")
-            );
-            if (tmpCheckboxAndConfirmationResult.buttonType() != ButtonType.OK) {
-                aClosingEvent.consume();
-                return;
-            }
-            if (tmpCheckboxAndConfirmationResult.checkboxChecked()) {
-                this.settingsContainer.setShowDataWillBeLostWarningSetting(false);
-            }
+        if (!this.isDataLossConfirmed("MainViewController.Warning.CloseTab")) {
+            aClosingEvent.consume();
+            return;
         }
         this.mainTabPane.getTabs().remove(aGridTableView);
         if (this.isGridTabDataCleanable(aGridTableView)) {
@@ -1458,6 +1448,10 @@ public class MainViewController {
         }
         this.mapOfFragmentDataModelLists.remove(tmpFragmentationName);
         this.fragmentationService.clearFragmentation(tmpFragmentationName);
+        //the last export task keeps a reference to the list of exported fragments; it is not running because closing
+        // tabs is blocked while an export is running
+        this.exportTask = null;
+        this.exporterThread = null;
     }
     //
     /**
@@ -1478,6 +1472,7 @@ public class MainViewController {
                 tmpItemizationDataTableView,
                 aFragmentationName,
                 tmpObservableItemsList,
+                this.mapOfFragmentDataModelLists.get(aFragmentationName).size(),
                 this.settingsContainer.getRowsPerPageSetting()
         );
         tmpItemizationTab.getPagination().setPageFactory(
@@ -1493,9 +1488,8 @@ public class MainViewController {
         tmpItemizationTab.setOnCancelExport(this::interruptExport);
         tmpItemizationTab.setOnOpenHistogramView(this::openHistogramView);
         tmpItemizationTab.getCloseAllTabsItem().setOnAction(this::closeAllTabs);
-        tmpItemizationTab.getCloseTabItem().setOnAction(tmpEvent -> this.closeTab(tmpEvent ,tmpItemizationTab));
+        tmpItemizationTab.getCloseTabItem().setOnAction(tmpEvent -> this.closeTab(tmpEvent, tmpItemizationTab));
         tmpItemizationTab.bindCancelButtonVisibility(this.isExportRunningProperty);
-        int tmpRowsPerPage = this.settingsContainer.getRowsPerPageSetting();
         tmpItemizationDataTableView.addTableViewHeightListener(this.settingsContainer);
         tmpItemizationDataTableView.getCopyMenuItem().setOnAction(
                 event -> GuiUtil.copySelectedTableViewCellsToClipboard(tmpItemizationDataTableView)
