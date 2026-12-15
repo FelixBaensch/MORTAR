@@ -526,10 +526,7 @@ public class AlkylStructureFragmenterIntegrationTest {
                     tmpViolations.add(aContext + ": stereo element references atoms or bonds outside of its fragment");
                 }
             }
-            //known CDK limitation: unique stereo SMILES are canonicalized via InChI, which fails for aromatic remnants that
-            // cannot be kekulized (also for the input molecule itself), so these fragments are not checked
-            if (tmpFragment.stereoElements().iterator().hasNext() && !this.containsNonKekulizableAromaticRemnant(tmpFragment)
-                    && ChemUtil.createUniqueSmiles(tmpFragment, true) == null) {
+            if (tmpFragment.stereoElements().iterator().hasNext() && ChemUtil.createUniqueSmiles(tmpFragment, true) == null) {
                 tmpViolations.add(aContext + ": stereo SMILES of fragment cannot be generated");
             }
         }
@@ -797,34 +794,6 @@ public class AlkylStructureFragmenterIntegrationTest {
         } catch (CDKException anException) {
             return null;
         }
-    }
-
-    /**
-     * Checks whether the given fragment contains aromatic atoms or bonds without an assigned double bond pattern, i.e.
-     * aromatic bonds without bond order or aromatic atoms without double bond.
-     *
-     * @param aFragment fragment to check
-     * @return true if a non-kekulizable aromatic remnant is contained
-     */
-    private boolean containsNonKekulizableAromaticRemnant(IAtomContainer aFragment) {
-        for (IBond tmpBond : aFragment.bonds()) {
-            if (this.isAromaticWithoutOrder(tmpBond)) {
-                return true;
-            }
-        }
-        for (IAtom tmpAtom : aFragment.atoms()) {
-            if (!tmpAtom.isAromatic()) {
-                continue;
-            }
-            boolean tmpHasDoubleBond = false;
-            for (IBond tmpBond : aFragment.getConnectedBondsList(tmpAtom)) {
-                tmpHasDoubleBond |= tmpBond.getOrder() == IBond.Order.DOUBLE;
-            }
-            if (!tmpHasDoubleBond) {
-                return true;
-            }
-        }
-        return false;
     }
 
     /**
