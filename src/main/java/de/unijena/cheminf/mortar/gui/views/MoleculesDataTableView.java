@@ -40,8 +40,8 @@ import javafx.scene.Node;
 import javafx.scene.control.CheckBox;
 import javafx.scene.control.ContextMenu;
 import javafx.scene.control.MenuItem;
-import javafx.scene.control.TableCell;
 import javafx.scene.control.TableColumn;
+import javafx.scene.control.TablePosition;
 import javafx.scene.control.TableView;
 import javafx.scene.control.cell.CheckBoxTableCell;
 import javafx.scene.control.cell.PropertyValueFactory;
@@ -51,6 +51,7 @@ import javafx.scene.input.ContextMenuEvent;
 import javafx.scene.layout.BorderPane;
 import javafx.stage.Stage;
 
+import java.util.ArrayList;
 import java.util.List;
 
 /**
@@ -152,37 +153,40 @@ public class MoleculesDataTableView extends TableView implements IDataTableView 
         this.getColumns().addAll(this.selectionColumn, this.nameColumn, this.structureColumn);
         //context menu
         this.contextMenu = new ContextMenu();
-        this.setOnContextMenuRequested(this::showContextMenuForFocusedCell);
+        this.setOnContextMenuRequested(this::showContextMenuForTableCell);
         //-copyMenuItem
         this.copyMenuItem = GuiUtil.createCopyMenuItem();
     }
     //
-    //<editor-fold desc="private methods" defaultstate="collapsed">
     /**
-     * Shows the context menu matching the right-clicked column: no menu for the selection column, a simple copy menu
-     * item for the name column and the harmonised structure context menu for the structure column.
+     * Shows the context menu for the table cell the context menu was requested for (right-clicked or focused).
      *
      * @param aContextMenuEvent the context menu request event
      */
-    private void showContextMenuForFocusedCell(ContextMenuEvent aContextMenuEvent) {
-        aContextMenuEvent.consume();
-        this.contextMenu.hide();
-        TableCell tmpClickedCell = GuiUtil.getClickedTableCell(aContextMenuEvent);
-        if (tmpClickedCell == null) {
-            return;
-        }
-        TableColumn tmpColumn = tmpClickedCell.getTableColumn();
+    private void showContextMenuForTableCell(ContextMenuEvent aContextMenuEvent) {
+        GuiUtil.showCellContextMenu(this, this.contextMenu, aContextMenuEvent, this::createContextMenuItems);
+    }
+    //
+    /**
+     * Returns the context menu items matching the column of the given table position: no menu for the selection
+     * column, a simple copy menu item for the name column and the harmonised structure context menu for the structure
+     * column.
+     *
+     * @param aTablePosition the table position the context menu was requested for
+     * @param anOwnerStage the stage of the table view
+     * @return list of the context menu items, empty if no context menu should be shown
+     */
+    private List<MenuItem> createContextMenuItems(TablePosition aTablePosition, Stage anOwnerStage) {
+        TableColumn tmpColumn = aTablePosition.getTableColumn();
+        List<MenuItem> tmpMenuItems = new ArrayList<>();
         if (tmpColumn == this.nameColumn) {
-            this.contextMenu.getItems().setAll(this.copyMenuItem);
-        } else if (tmpColumn == this.structureColumn
-                && this.getScene() != null && this.getScene().getWindow() instanceof Stage tmpOwnerStage) {
-            MoleculeDataModel tmpMolecule = (MoleculeDataModel) this.getItems().get(tmpClickedCell.getIndex());
-            this.contextMenu.getItems().setAll(GuiUtil.createStructureMenuItems(tmpMolecule, tmpOwnerStage));
-        } else {
-            //selection column: no context menu
-            return;
+            tmpMenuItems.add(this.copyMenuItem);
+        } else if (tmpColumn == this.structureColumn) {
+            MoleculeDataModel tmpMolecule = (MoleculeDataModel) this.getItems().get(aTablePosition.getRow());
+            tmpMenuItems.addAll(GuiUtil.createStructureMenuItems(tmpMolecule, anOwnerStage));
         }
-        this.contextMenu.show(this, aContextMenuEvent.getScreenX(), aContextMenuEvent.getScreenY());
+        //selection column: no context menu, the list stays empty
+        return tmpMenuItems;
     }
     //</editor-fold>
     //

@@ -41,6 +41,7 @@ import javafx.scene.control.MenuItem;
 import javafx.scene.control.SeparatorMenuItem;
 import javafx.scene.control.TableCell;
 import javafx.scene.control.TableColumn;
+import javafx.scene.control.TablePosition;
 import javafx.scene.control.TableView;
 import javafx.scene.control.cell.PropertyValueFactory;
 import javafx.scene.image.Image;
@@ -298,7 +299,7 @@ public class FragmentsDataTableView extends TableView implements IDataTableView{
         this.getColumns().add(this.moleculePercentageColumn);
         //context menu
         this.contextMenu = new ContextMenu();
-        this.setOnContextMenuRequested(this::showContextMenuForClickedCell);
+        this.setOnContextMenuRequested(this::showContextMenuForTableCell);
         //-copyMenuItem
         this.copyMenuItem = GuiUtil.createCopyMenuItem();
         //-overviewViewMenuItem
@@ -307,43 +308,44 @@ public class FragmentsDataTableView extends TableView implements IDataTableView{
     //
     //<editor-fold desc="private methods" defaultstate="collapsed">
     /**
-     * Shows the context menu matching the right-clicked column: the harmonised structure context menu plus the parent
-     * structures overview item for the fragment structure column and (for the parent) the parent structure column,
-     * and a simple copy menu item for all other columns.
+     * Shows the context menu for the table cell the context menu was requested for (right-clicked or focused).
      *
      * @param aContextMenuEvent the context menu request event
      */
-    private void showContextMenuForClickedCell(ContextMenuEvent aContextMenuEvent) {
-        aContextMenuEvent.consume();
-        this.contextMenu.hide();
-        TableCell tmpClickedCell = GuiUtil.getClickedTableCell(aContextMenuEvent);
-        if (tmpClickedCell == null) {
-            return;
-        }
-        if (!(this.getScene() != null && this.getScene().getWindow() instanceof Stage tmpOwnerStage)) {
-            return;
-        }
-        FragmentDataModel tmpFragment = (FragmentDataModel) this.getItems().get(tmpClickedCell.getIndex());
-        TableColumn tmpColumn = tmpClickedCell.getTableColumn();
+    private void showContextMenuForTableCell(ContextMenuEvent aContextMenuEvent) {
+        GuiUtil.showCellContextMenu(this, this.contextMenu, aContextMenuEvent, this::createContextMenuItems);
+    }
+    //
+    /**
+     * Returns the context menu items matching the column of the given table position: the harmonised structure context
+     * menu plus the parent structures overview item for the fragment structure column and (for the parent) the parent
+     * structure column, and a simple copy menu item for all other columns.
+     *
+     * @param aTablePosition the table position the context menu was requested for
+     * @param anOwnerStage the stage of the table view
+     * @return list of the context menu items, empty if no context menu should be shown
+     */
+    private List<MenuItem> createContextMenuItems(TablePosition aTablePosition, Stage anOwnerStage) {
+        FragmentDataModel tmpFragment = (FragmentDataModel) this.getItems().get(aTablePosition.getRow());
+        TableColumn tmpColumn = aTablePosition.getTableColumn();
         List<MenuItem> tmpMenuItems = new ArrayList<>();
         if (tmpColumn == this.structureColumn) {
-            tmpMenuItems.addAll(GuiUtil.createStructureMenuItems(tmpFragment, tmpOwnerStage));
+            tmpMenuItems.addAll(GuiUtil.createStructureMenuItems(tmpFragment, anOwnerStage));
             tmpMenuItems.add(new SeparatorMenuItem());
             tmpMenuItems.add(this.overviewViewMenuItem);
         } else if (tmpColumn == this.parentMolColumn) {
             MoleculeDataModel tmpParentMolecule = tmpFragment.getFirstParentMolecule();
             if (tmpParentMolecule == null) {
-                return;
+                return tmpMenuItems;
             }
-            tmpMenuItems.addAll(GuiUtil.createStructureMenuItems(tmpParentMolecule, tmpOwnerStage));
+            tmpMenuItems.addAll(GuiUtil.createStructureMenuItems(tmpParentMolecule, anOwnerStage));
             tmpMenuItems.add(new SeparatorMenuItem());
             tmpMenuItems.add(this.overviewViewMenuItem);
         } else {
             //SMILES, parent name and frequency/percentage columns
             tmpMenuItems.add(this.copyMenuItem);
         }
-        this.contextMenu.getItems().setAll(tmpMenuItems);
-        this.contextMenu.show(this, aContextMenuEvent.getScreenX(), aContextMenuEvent.getScreenY());
+        return tmpMenuItems;
     }
     //</editor-fold>
     //

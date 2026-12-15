@@ -40,8 +40,8 @@ import javafx.scene.Node;
 import javafx.scene.control.ContextMenu;
 import javafx.scene.control.MenuItem;
 import javafx.scene.control.SeparatorMenuItem;
-import javafx.scene.control.TableCell;
 import javafx.scene.control.TableColumn;
+import javafx.scene.control.TablePosition;
 import javafx.scene.control.TableView;
 import javafx.scene.control.cell.PropertyValueFactory;
 import javafx.scene.control.cell.TextFieldTableCell;
@@ -161,7 +161,7 @@ public class ItemizationDataTableView extends TableView implements IDataTableVie
         this.getColumns().addAll(this.nameColumn, this.moleculeStructureColumn, this.fragmentStructureColumn);
         //context menu
         this.contextMenu = new ContextMenu();
-        this.setOnContextMenuRequested(this::showContextMenuForFocusedCell);
+        this.setOnContextMenuRequested(this::showContextMenuForTableCell);
         //-copyMenuItem
         this.copyMenuItem = GuiUtil.createCopyMenuItem();
         //overviewViewMenuItem
@@ -212,49 +212,48 @@ public class ItemizationDataTableView extends TableView implements IDataTableVie
     //
     //<editor-fold desc="private methods" defaultstate="collapsed">
     /**
-     * Shows the context menu matching the right-clicked column: a simple copy menu item for the name column, and the
-     * harmonised structure context menu plus the item overview item for the molecule structure column and (for the
-     * respective fragment) the fragment columns.
+     * Shows the context menu for the table cell the context menu was requested for (right-clicked or focused).
      *
      * @param aContextMenuEvent the context menu request event
      */
-    private void showContextMenuForFocusedCell(ContextMenuEvent aContextMenuEvent) {
-        aContextMenuEvent.consume();
-        this.contextMenu.hide();
-        TableCell tmpClickedCell = GuiUtil.getClickedTableCell(aContextMenuEvent);
-        if (tmpClickedCell == null) {
-            return;
-        }
-        if (!(this.getScene() != null && this.getScene().getWindow() instanceof Stage tmpOwnerStage)) {
-            return;
-        }
-        MoleculeDataModel tmpMolecule = (MoleculeDataModel) this.getItems().get(tmpClickedCell.getIndex());
-        TableColumn tmpColumn = tmpClickedCell.getTableColumn();
+    private void showContextMenuForTableCell(ContextMenuEvent aContextMenuEvent) {
+        GuiUtil.showCellContextMenu(this, this.contextMenu, aContextMenuEvent, this::createContextMenuItems);
+    }
+    //
+    /**
+     * Returns the context menu items matching the column of the given table position: a simple copy menu item for the
+     * name column, and the harmonised structure context menu plus the item overview item for the molecule structure
+     * column and (for the respective fragment) the fragment columns.
+     *
+     * @param aTablePosition the table position the context menu was requested for
+     * @param anOwnerStage the stage of the table view
+     * @return list of the context menu items, empty if no context menu should be shown
+     */
+    private List<MenuItem> createContextMenuItems(TablePosition aTablePosition, Stage anOwnerStage) {
+        MoleculeDataModel tmpMolecule = (MoleculeDataModel) this.getItems().get(aTablePosition.getRow());
+        TableColumn tmpColumn = aTablePosition.getTableColumn();
         List<MenuItem> tmpMenuItems = new ArrayList<>();
         if (tmpColumn == this.nameColumn) {
             tmpMenuItems.add(this.copyMenuItem);
         } else if (tmpColumn == this.moleculeStructureColumn) {
-            tmpMenuItems.addAll(GuiUtil.createStructureMenuItems(tmpMolecule, tmpOwnerStage));
+            tmpMenuItems.addAll(GuiUtil.createStructureMenuItems(tmpMolecule, anOwnerStage));
             tmpMenuItems.add(new SeparatorMenuItem());
             tmpMenuItems.add(this.overviewViewMenuItem);
         } else if (tmpColumn.getParentColumn() == this.fragmentStructureColumn) {
-            //fragment columns: use the fragment shown in the right-clicked sub-column
+            //fragment columns: use the fragment shown in the requested sub-column
             int tmpFragmentIndex = this.fragmentStructureColumn.getColumns().indexOf(tmpColumn);
             if (tmpFragmentIndex < 0 || !tmpMolecule.hasMoleculeUndergoneSpecificFragmentation(this.fragmentationName)) {
-                return;
+                return tmpMenuItems;
             }
             List<FragmentDataModel> tmpFragments = tmpMolecule.getFragmentsOfSpecificFragmentation(this.fragmentationName);
             if (tmpFragmentIndex >= tmpFragments.size()) {
-                return;
+                return tmpMenuItems;
             }
-            tmpMenuItems.addAll(GuiUtil.createStructureMenuItems(tmpFragments.get(tmpFragmentIndex), tmpOwnerStage));
+            tmpMenuItems.addAll(GuiUtil.createStructureMenuItems(tmpFragments.get(tmpFragmentIndex), anOwnerStage));
             tmpMenuItems.add(new SeparatorMenuItem());
             tmpMenuItems.add(this.overviewViewMenuItem);
-        } else {
-            return;
         }
-        this.contextMenu.getItems().setAll(tmpMenuItems);
-        this.contextMenu.show(this, aContextMenuEvent.getScreenX(), aContextMenuEvent.getScreenY());
+        return tmpMenuItems;
     }
     //
     /**

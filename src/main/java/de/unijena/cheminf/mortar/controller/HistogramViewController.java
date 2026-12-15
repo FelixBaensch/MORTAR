@@ -1021,7 +1021,7 @@ public class HistogramViewController implements IViewToolController {
                 return;
             }
             tmpContextMenu.getItems().setAll(GuiUtil.createStructureMenuItems(tmpFragment, tmpOwnerStage));
-            tmpContextMenu.show(tmpNodePane, event.getScreenX(), event.getScreenY());
+            GuiUtil.showContextMenu(tmpContextMenu, tmpNodePane, event);
         };
         tmpNodePane.addEventHandler(MouseEvent.MOUSE_ENTERED, tmpMouseHoverEventHandler);
         tmpNodePane.addEventHandler(ContextMenuEvent.CONTEXT_MENU_REQUESTED, tmpContextMenuEventHandler);
