@@ -499,7 +499,7 @@ public class GuiUtil {
                 } else if(tmpCell.getClass() == Double.class) {
                     tmpClipboardContent.putString(((Double)tmpCell).toString());
                 } else if(tmpCell.getClass() == ImageView.class) {
-                    MoleculeDataModel tmpMolecule;
+                    MoleculeDataModel tmpMolecule = null;
                     try {
                         if (aTableView.getClass() == FragmentsDataTableView.class) {
                             // Check if header of column equals "Structure", then use the fragment,
@@ -521,14 +521,15 @@ public class GuiUtil {
                             tmpMolecule = (MoleculeDataModel) aTableView.getItems().get(tmpRowIndex);
                         }
                     } catch (ClassCastException tmpException) {
-                        //copies the exact image instance already on display in the cell to clipboard, instead of generating a bigger depiction
-                        tmpClipboardContent.putImage(((ImageView) tmpCell).getImage());
-                        Clipboard.getSystemClipboard().setContent(tmpClipboardContent);
+                        GuiUtil.LOGGER.log(Level.WARNING, tmpException.toString(), tmpException);
+                    }
+                    if (tmpMolecule != null) {
+                        //the structure image is copied the same way as via the context menu
+                        GuiUtil.copyMoleculeStructureImageToClipboard(tmpMolecule);
                         continue;
                     }
-                    //the structure image is copied the same way as via the context menu
-                    GuiUtil.copyMoleculeStructureImageToClipboard(tmpMolecule);
-                    continue;
+                    //copies the exact image instance already on display in the cell to clipboard, instead of generating a bigger depiction
+                    tmpClipboardContent.putImage(((ImageView) tmpCell).getImage());
                 } else {
                     GuiUtil.LOGGER.log(Level.WARNING, "Unknown data type in table view cell ({0}) could not be copied to clipboard.", tmpCell.getClass());
                     return;
