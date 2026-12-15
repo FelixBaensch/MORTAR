@@ -141,15 +141,6 @@ import java.util.logging.Logger;
  * Kekulé input give the same fragments; only their notation follows the input.
  * </p>
  * <p>
- * Known limitation (outside of this class): if stereo chemistry is regarded in MORTAR, the unique SMILES codes of
- * fragments with stereo elements are generated via InChI-based canonicalization
- * ({@link de.unijena.cheminf.mortar.model.util.ChemUtil#createUniqueSmiles(IAtomContainer, boolean)}), which fails if
- * such a fragment also contains an aromatic remnant that cannot be kekulized (e.g. an opened aromatic ring of the Ertl
- * algorithm next to a stereocenter). Such fragments get no SMILES code and are therefore skipped by the fragmentation
- * task, although this class returns them correctly; fragments without stereo elements are not affected. See
- * <a href="https://github.com/FelixBaensch/MORTAR/issues/281">issue #281</a>.
- * </p>
- * <p>
  * Every atom and bond of a generated fragment, except pseudo atoms and their bonds, carries the index of the
  * corresponding atom or bond in the given molecule (including explicit hydrogen atoms) as property
  * {@link #INTERNAL_ASF_ATOM_INDEX_PROPERTY_KEY} or {@link #INTERNAL_ASF_BOND_INDEX_PROPERTY_KEY}, e.g. for mapping
