@@ -37,17 +37,26 @@ import de.unijena.cheminf.mortar.model.data.MoleculeDataModel;
 import de.unijena.cheminf.mortar.model.depict.DepictionUtil;
 import de.unijena.cheminf.mortar.model.util.CollectionUtil;
 
+import javafx.beans.value.ChangeListener;
+import javafx.geometry.Bounds;
 import javafx.geometry.Insets;
+import javafx.geometry.Point2D;
 import javafx.geometry.Pos;
+import javafx.scene.Node;
+import javafx.scene.Scene;
 import javafx.scene.control.Alert;
 import javafx.scene.control.Button;
 import javafx.scene.control.ButtonType;
 import javafx.scene.control.CheckBox;
+import javafx.scene.control.ContextMenu;
 import javafx.scene.control.Control;
 import javafx.scene.control.Hyperlink;
 import javafx.scene.control.Label;
+import javafx.scene.control.MenuItem;
 import javafx.scene.control.Pagination;
+import javafx.scene.control.SeparatorMenuItem;
 import javafx.scene.control.SortEvent;
+import javafx.scene.control.TableCell;
 import javafx.scene.control.TableColumn;
 import javafx.scene.control.TablePosition;
 import javafx.scene.control.TableView;
@@ -59,12 +68,15 @@ import javafx.scene.image.Image;
 import javafx.scene.image.ImageView;
 import javafx.scene.input.Clipboard;
 import javafx.scene.input.ClipboardContent;
+import javafx.scene.input.ContextMenuEvent;
 import javafx.scene.layout.GridPane;
 import javafx.scene.layout.HBox;
 import javafx.scene.layout.Pane;
 import javafx.scene.layout.Priority;
 import javafx.scene.layout.Region;
+import javafx.scene.layout.StackPane;
 import javafx.scene.layout.VBox;
+import javafx.stage.Modality;
 import javafx.stage.Stage;
 import javafx.util.Duration;
 import javafx.util.StringConverter;
@@ -75,10 +87,13 @@ import org.openscience.cdk.interfaces.IAtomContainer;
 import java.io.IOException;
 import java.io.PrintWriter;
 import java.io.StringWriter;
+import java.net.URL;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.function.BiFunction;
 import java.util.function.UnaryOperator;
 import java.util.logging.Level;
 import java.util.logging.Logger;
@@ -151,9 +166,7 @@ public class GuiUtil {
         tmpAlert.getDialogPane().setMinHeight(Region.USE_PREF_SIZE);
         tmpAlert.getDialogPane().setMinWidth(Region.USE_PREF_SIZE);
         Stage tmpAlertStage = (Stage) tmpAlert.getDialogPane().getScene().getWindow();
-        String tmpIconURL = GuiUtil.class.getClassLoader().getResource(
-                GuiUtil.CONFIGURATION.getProperty("mortar.imagesFolder") + GuiUtil.CONFIGURATION.getProperty("mortar.logo.icon.name")).toExternalForm();
-        tmpAlertStage.getIcons().add(new Image(tmpIconURL));
+        GuiUtil.addLogoIcon(tmpAlertStage);
         return tmpAlert;
     }
     //
@@ -563,40 +576,37 @@ public class GuiUtil {
                 } else if(tmpCell.getClass() == Double.class) {
                     tmpClipboardContent.putString(((Double)tmpCell).toString());
                 } else if(tmpCell.getClass() == ImageView.class) {
-                    IAtomContainer tmpAtomContainer;
+                    MoleculeDataModel tmpMolecule = null;
                     try {
                         if (aTableView.getClass() == FragmentsDataTableView.class) {
-                            // Check if header of column equals "Structure", then use AtomContainer of structure,
-                            // else use AtomContainer of first parent molecule.
+                            // Check if header of column equals "Structure", then use the fragment,
+                            // else use the first parent molecule.
                             // If "label cast" throws an exception it is caught below.
                             if(Message.get("MainTabPane.fragmentsTab.tableView.structureColumn.header").equals(((Label)(tmpPos.getTableColumn().getGraphic())).getText())) {
-                                tmpAtomContainer = ((FragmentDataModel) aTableView.getItems().get(tmpRowIndex)).getAtomContainer();
+                                tmpMolecule = (FragmentDataModel) aTableView.getItems().get(tmpRowIndex);
                             } else {
-                                tmpAtomContainer = ((FragmentDataModel) aTableView.getItems().get(tmpRowIndex)).getFirstParentMolecule().getAtomContainer();
+                                tmpMolecule = ((FragmentDataModel) aTableView.getItems().get(tmpRowIndex)).getFirstParentMolecule();
                             }
                         } else if(aTableView.getClass() == ItemizationDataTableView.class) {
                             if (tmpColIndex > 1) {
                                 String tmpFragmentationName = ((ItemizationDataTableView) aTableView).getFragmentationName();
-                                tmpAtomContainer = ((MoleculeDataModel) aTableView.getItems().get(tmpRowIndex)).getFragmentsOfSpecificFragmentation(tmpFragmentationName).get(tmpColIndex-2).getAtomContainer(); //magic number
+                                tmpMolecule = ((MoleculeDataModel) aTableView.getItems().get(tmpRowIndex)).getFragmentsOfSpecificFragmentation(tmpFragmentationName).get(tmpColIndex-2); //magic number
                             } else {
-                                tmpAtomContainer = ((MoleculeDataModel) aTableView.getItems().get(tmpRowIndex)).getAtomContainer();
+                                tmpMolecule = (MoleculeDataModel) aTableView.getItems().get(tmpRowIndex);
                             }
                         } else {
-                            tmpAtomContainer = ((MoleculeDataModel) aTableView.getItems().get(tmpRowIndex)).getAtomContainer();
+                            tmpMolecule = (MoleculeDataModel) aTableView.getItems().get(tmpRowIndex);
                         }
-                        //note: making the background transparent leads to problems on Windows, where the background then appears black
-                        Image tmpImage = DepictionUtil.depictImage(
-                                tmpAtomContainer,
-                                1.0,
-                                GuiDefinitions.GUI_COPY_IMAGE_IMAGE_WIDTH,
-                                GuiDefinitions.GUI_COPY_IMAGE_IMAGE_HEIGHT,
-                                true,
-                                true);
-                        tmpClipboardContent.putImage(tmpImage);
-                    } catch (CDKException | ClassCastException tmpException) {
-                        //copies the exact image instance already on display in the cell to clipboard, instead of generating a bigger depiction
-                        tmpClipboardContent.putImage(((ImageView) tmpCell).getImage());
+                    } catch (ClassCastException tmpException) {
+                        GuiUtil.LOGGER.log(Level.WARNING, tmpException.toString(), tmpException);
                     }
+                    if (tmpMolecule != null) {
+                        //the structure image is copied the same way as via the context menu
+                        GuiUtil.copyMoleculeStructureImageToClipboard(tmpMolecule);
+                        continue;
+                    }
+                    //copies the exact image instance already on display in the cell to clipboard, instead of generating a bigger depiction
+                    tmpClipboardContent.putImage(((ImageView) tmpCell).getImage());
                 } else {
                     GuiUtil.LOGGER.log(Level.WARNING, "Unknown data type in table view cell ({0}) could not be copied to clipboard.", tmpCell.getClass());
                     return;
@@ -604,6 +614,323 @@ public class GuiUtil {
                 Clipboard.getSystemClipboard().setContent(tmpClipboardContent);
             }
         }
+    }
+    //
+    /**
+     * Copies the given molecule structure image to the system clipboard.
+     *
+     * @param anAtomContainer molecule whose structure should be copied
+     */
+    public static void copyMoleculeStructureImageToClipboard(IAtomContainer anAtomContainer) {
+        if (anAtomContainer == null) {
+            return;
+        }
+        Image tmpStructureImage = DepictionUtil.depictImage(anAtomContainer,
+                1.0,
+                GuiDefinitions.GUI_COPY_IMAGE_IMAGE_WIDTH,
+                GuiDefinitions.GUI_COPY_IMAGE_IMAGE_HEIGHT,
+                true,
+                true);
+        ClipboardContent tmpContent = new ClipboardContent();
+        tmpContent.putImage(tmpStructureImage);
+        Clipboard.getSystemClipboard().setContent(tmpContent);
+    }
+    //
+    /**
+     * Copies the structure image of the given molecule to the system clipboard. If the structure cannot be depicted,
+     * an error image is copied instead.
+     *
+     * @param aMoleculeDataModel molecule whose structure should be copied
+     */
+    public static void copyMoleculeStructureImageToClipboard(MoleculeDataModel aMoleculeDataModel) {
+        if (aMoleculeDataModel == null) {
+            return;
+        }
+        try {
+            IAtomContainer tmpAtomContainer = aMoleculeDataModel.getAtomContainer();
+            copyMoleculeStructureImageToClipboard(tmpAtomContainer);
+        } catch (CDKException aCDKException) {
+            GuiUtil.LOGGER.log(Level.SEVERE, aCDKException.toString(), aCDKException);
+            int tmpErrorImageWidth = (int) GuiDefinitions.GUI_COPY_IMAGE_IMAGE_WIDTH;
+            int tmpErrorImageHeight = (int) GuiDefinitions.GUI_COPY_IMAGE_IMAGE_HEIGHT;
+            Image tmpErrorImage = DepictionUtil.depictErrorImage(aCDKException.getMessage(), tmpErrorImageWidth, tmpErrorImageHeight);
+            ClipboardContent tmpContent = new ClipboardContent();
+            tmpContent.putImage(tmpErrorImage);
+            Clipboard.getSystemClipboard().setContent(tmpContent);
+        }
+    }
+    //
+    /**
+     * Copies the unique SMILES of the given molecule to the system clipboard.
+     *
+     * @param aMoleculeDataModel molecule whose SMILES should be copied
+     */
+    public static void copyMoleculeSmilesToClipboard(MoleculeDataModel aMoleculeDataModel) {
+        if (aMoleculeDataModel == null) {
+            return;
+        }
+        ClipboardContent tmpContent = new ClipboardContent();
+        tmpContent.putString(aMoleculeDataModel.getUniqueSmiles());
+        Clipboard.getSystemClipboard().setContent(tmpContent);
+    }
+    //
+    /**
+     * Returns the table position (row and column) that the given context menu request refers to, or null if there is
+     * none. For a mouse request, this is the position of the right-clicked non-empty cell. For a keyboard request
+     * (Menu key or Shift+F10), this is the position of the focused cell, because the pick result of a keyboard request
+     * does not refer to the focused cell.
+     *
+     * @param aContextMenuEvent the context menu request event
+     * @param aTableView the table view that received the context menu request
+     * @return the table position the context menu request refers to or null
+     */
+    public static TablePosition getContextMenuTablePosition(ContextMenuEvent aContextMenuEvent, TableView aTableView) {
+        if (aContextMenuEvent.isKeyboardTrigger()) {
+            TablePosition tmpFocusedCell = aTableView.getFocusModel().getFocusedCell();
+            if (tmpFocusedCell == null || tmpFocusedCell.getTableColumn() == null) {
+                return null;
+            }
+            if (tmpFocusedCell.getRow() < 0 || tmpFocusedCell.getRow() >= aTableView.getItems().size()) {
+                return null;
+            }
+            return tmpFocusedCell;
+        }
+        Node tmpNode = aContextMenuEvent.getPickResult().getIntersectedNode();
+        while (tmpNode != null && !(tmpNode instanceof TableCell)) {
+            tmpNode = tmpNode.getParent();
+        }
+        if (tmpNode == null) {
+            return null;
+        }
+        TableCell tmpCell = (TableCell) tmpNode;
+        if (tmpCell.isEmpty()) {
+            return null;
+        }
+        return new TablePosition(aTableView, tmpCell.getIndex(), tmpCell.getTableColumn());
+    }
+    //
+    /**
+     * Shows the given context menu at the screen position of the given context menu request, for the window of the
+     * given node. The menu is shown for the window instead of the node because JavaFX does not auto-hide a context menu
+     * on mouse presses on the node it was shown for, so this way any mouse press in the window closes the menu.
+     *
+     * @param aContextMenu the context menu to show
+     * @param aNode the node the context menu was requested for
+     * @param aContextMenuEvent the context menu request event
+     */
+    public static void showContextMenu(ContextMenu aContextMenu, Node aNode, ContextMenuEvent aContextMenuEvent) {
+        GuiUtil.showContextMenu(aContextMenu, aNode, aContextMenuEvent.getScreenX(), aContextMenuEvent.getScreenY());
+    }
+    //
+    /**
+     * Shows the given context menu at the given screen position, for the window of the given node. The menu is shown
+     * for the window instead of the node because JavaFX does not auto-hide a context menu on mouse presses on the node
+     * it was shown for, so this way any mouse press in the window closes the menu.
+     *
+     * @param aContextMenu the context menu to show
+     * @param aNode the node the context menu was requested for
+     * @param aScreenX x screen coordinate of the menu's top left corner
+     * @param aScreenY y screen coordinate of the menu's top left corner
+     */
+    public static void showContextMenu(ContextMenu aContextMenu, Node aNode, double aScreenX, double aScreenY) {
+        if (aNode.getScene() == null || aNode.getScene().getWindow() == null) {
+            return;
+        }
+        aContextMenu.show(aNode.getScene().getWindow(), aScreenX, aScreenY);
+    }
+    //
+    /**
+     * Returns the screen position at which the context menu for the given table position should be shown. For a mouse
+     * request, this is the position of the mouse click. For a keyboard request (Menu key or Shift+F10), JavaFX reports
+     * a fixed point inside the table view instead of the focused cell, so the centre of the visible part of the focused
+     * cell is returned. If that cell is currently not displayed (e.g. scrolled out of view), the position of the
+     * request is used as fallback.
+     *
+     * @param aTableView the table view that received the context menu request
+     * @param aTablePosition the table position the context menu was requested for
+     * @param aContextMenuEvent the context menu request event
+     * @return screen position for the context menu
+     */
+    private static Point2D getContextMenuScreenPosition(TableView aTableView, TablePosition aTablePosition, ContextMenuEvent aContextMenuEvent) {
+        Point2D tmpEventPosition = new Point2D(aContextMenuEvent.getScreenX(), aContextMenuEvent.getScreenY());
+        if (!aContextMenuEvent.isKeyboardTrigger()) {
+            return tmpEventPosition;
+        }
+        Bounds tmpTableBounds = aTableView.localToScreen(aTableView.getBoundsInLocal());
+        if (tmpTableBounds == null) {
+            return tmpEventPosition;
+        }
+        for (Node tmpNode : aTableView.lookupAll(".table-cell")) {
+            if (!(tmpNode instanceof TableCell tmpCell)
+                    || tmpCell.isEmpty()
+                    || tmpCell.getIndex() != aTablePosition.getRow()
+                    || tmpCell.getTableColumn() != aTablePosition.getTableColumn()
+                    || !GuiUtil.isVisibleInside(tmpCell, aTableView)) {
+                continue;
+            }
+            Bounds tmpCellBounds = tmpCell.localToScreen(tmpCell.getBoundsInLocal());
+            if (tmpCellBounds == null || !tmpCellBounds.intersects(tmpTableBounds)) {
+                continue;
+            }
+            //centre of the part of the cell that lies inside the table view, so partly scrolled out cells work as well
+            double tmpMinX = Math.max(tmpCellBounds.getMinX(), tmpTableBounds.getMinX());
+            double tmpMaxX = Math.min(tmpCellBounds.getMaxX(), tmpTableBounds.getMaxX());
+            double tmpMinY = Math.max(tmpCellBounds.getMinY(), tmpTableBounds.getMinY());
+            double tmpMaxY = Math.min(tmpCellBounds.getMaxY(), tmpTableBounds.getMaxY());
+            return new Point2D((tmpMinX + tmpMaxX) / 2.0, (tmpMinY + tmpMaxY) / 2.0);
+        }
+        return tmpEventPosition;
+    }
+    //
+    /**
+     * Returns whether the given node and all of its parents up to (excluding) the given ancestor are visible. Used to
+     * skip table cells that the table's virtual flow keeps for reuse but does not display.
+     *
+     * @param aNode the node to check
+     * @param anAncestor ancestor node at which the check stops
+     * @return true if the node is visible inside the ancestor
+     */
+    private static boolean isVisibleInside(Node aNode, Node anAncestor) {
+        for (Node tmpNode = aNode; tmpNode != null && tmpNode != anAncestor; tmpNode = tmpNode.getParent()) {
+            if (!tmpNode.isVisible()) {
+                return false;
+            }
+        }
+        return true;
+    }
+    //
+    /**
+     * Shows the given context menu for the table cell that the given context menu request refers to (right-clicked or
+     * focused, see getContextMenuTablePosition()). The menu items are created by the given function from the table
+     * position and the owner stage of the table view. No menu is shown if the request does not refer to a table cell
+     * or if the function returns no menu items.
+     *
+     * @param aTableView the table view that received the context menu request
+     * @param aContextMenu the context menu to show
+     * @param aContextMenuEvent the context menu request event
+     * @param aMenuItemsFunction function that returns the menu items for a table position and the owner stage
+     */
+    public static void showCellContextMenu(TableView aTableView, ContextMenu aContextMenu, ContextMenuEvent aContextMenuEvent,
+                                           BiFunction<TablePosition, Stage, List<MenuItem>> aMenuItemsFunction) {
+        aContextMenuEvent.consume();
+        TablePosition tmpTablePosition = GuiUtil.getContextMenuTablePosition(aContextMenuEvent, aTableView);
+        if (tmpTablePosition == null) {
+            return;
+        }
+        if (aTableView.getScene() == null || !(aTableView.getScene().getWindow() instanceof Stage tmpOwnerStage)) {
+            return;
+        }
+        List<MenuItem> tmpMenuItems = aMenuItemsFunction.apply(tmpTablePosition, tmpOwnerStage);
+        if (tmpMenuItems == null || tmpMenuItems.isEmpty()) {
+            return;
+        }
+        aContextMenu.getItems().setAll(tmpMenuItems);
+        Point2D tmpScreenPosition = GuiUtil.getContextMenuScreenPosition(aTableView, tmpTablePosition, aContextMenuEvent);
+        GuiUtil.showContextMenu(aContextMenu, aTableView, tmpScreenPosition.getX(), tmpScreenPosition.getY());
+    }
+    //
+    /**
+     * Creates a "Copy" menu item with the copy icon. The action of the menu item has to be set by the caller.
+     *
+     * @return the copy menu item
+     */
+    public static MenuItem createCopyMenuItem() {
+        MenuItem tmpCopyMenuItem = new MenuItem(Message.get("TableView.contextMenu.copyMenuItem"));
+        tmpCopyMenuItem.setGraphic(GuiUtil.createCopyIconImageView());
+        return tmpCopyMenuItem;
+    }
+    //
+    /**
+     * Creates the harmonised structure context menu items for the given molecule, including the enlarge structure item.
+     *
+     * @param aMoleculeDataModel molecule the menu items refer to
+     * @param anOwnerStage owner stage of the enlarged structure view
+     * @return list of the structure menu items
+     */
+    public static List<MenuItem> createStructureMenuItems(MoleculeDataModel aMoleculeDataModel, Stage anOwnerStage) {
+        return GuiUtil.createStructureMenuItems(aMoleculeDataModel, anOwnerStage, true);
+    }
+    //
+    /**
+     * Creates the harmonised structure context menu items for the given molecule: copy image, copy SMILES,
+     * copy name/ID and enlarge structure.
+     *
+     * @param aMoleculeDataModel molecule the menu items refer to
+     * @param anOwnerStage owner stage of the enlarged structure view
+     * @param aWithEnlargeItem whether the separator and the enlarge structure item should be added
+     * @return list of the structure menu items
+     */
+    public static List<MenuItem> createStructureMenuItems(MoleculeDataModel aMoleculeDataModel, Stage anOwnerStage, boolean aWithEnlargeItem) {
+        Objects.requireNonNull(aMoleculeDataModel);
+        Objects.requireNonNull(anOwnerStage);
+        //copyImageMenuItem
+        MenuItem tmpCopyImageMenuItem = new MenuItem(Message.get("TableView.contextMenu.copyImageMenuItem"));
+        tmpCopyImageMenuItem.setGraphic(GuiUtil.createCopyIconImageView());
+        tmpCopyImageMenuItem.setOnAction(anActionEvent -> GuiUtil.copyMoleculeStructureImageToClipboard(aMoleculeDataModel));
+        //copySmilesMenuItem
+        MenuItem tmpCopySmilesMenuItem = new MenuItem(Message.get("TableView.contextMenu.copySmilesMenuItem"));
+        tmpCopySmilesMenuItem.setGraphic(GuiUtil.createCopyIconImageView());
+        tmpCopySmilesMenuItem.setOnAction(anActionEvent -> GuiUtil.copyMoleculeSmilesToClipboard(aMoleculeDataModel));
+        //copyNameMenuItem
+        MenuItem tmpCopyNameMenuItem = new MenuItem(Message.get("TableView.contextMenu.copyNameMenuItem"));
+        tmpCopyNameMenuItem.setGraphic(GuiUtil.createCopyIconImageView());
+        tmpCopyNameMenuItem.setOnAction(anActionEvent -> GuiUtil.copyMoleculeNameToClipboard(aMoleculeDataModel));
+        //enlargedStructureViewMenuItem
+        MenuItem tmpEnlargedStructureViewMenuItem = new MenuItem(Message.get("TableView.contextMenu.enlargedStructureViewMenuItem"));
+        tmpEnlargedStructureViewMenuItem.setOnAction(anActionEvent -> GuiUtil.showEnlargedStructureView(aMoleculeDataModel, anOwnerStage));
+        List<MenuItem> tmpMenuItems = new ArrayList<>(List.of(tmpCopyImageMenuItem, tmpCopySmilesMenuItem, tmpCopyNameMenuItem));
+        if (aWithEnlargeItem) {
+            tmpMenuItems.add(new SeparatorMenuItem());
+            tmpMenuItems.add(tmpEnlargedStructureViewMenuItem);
+        }
+        return tmpMenuItems;
+    }
+    //
+    /**
+     * Returns an image view of the copy icon, or null if the icon could not be loaded.
+     *
+     * @return image view of the copy icon or null
+     */
+    private static ImageView createCopyIconImageView() {
+        URL tmpIconURL = GuiUtil.class.getClassLoader().getResource(
+                GuiUtil.CONFIGURATION.getProperty("mortar.imagesFolder")
+                        + GuiUtil.CONFIGURATION.getProperty("mortar.icon.copy.name"));
+        if (tmpIconURL == null) {
+            GuiUtil.LOGGER.log(Level.WARNING, "Copy icon could not be loaded.");
+            return null;
+        }
+        return new ImageView(new Image(tmpIconURL.toExternalForm()));
+    }
+    //
+    /**
+     * Adds the MORTAR logo as icon to the given stage. If the logo could not be loaded, a warning is logged and no icon
+     * is added.
+     *
+     * @param aStage stage to add the logo icon to
+     */
+    private static void addLogoIcon(Stage aStage) {
+        URL tmpIconURL = GuiUtil.class.getClassLoader().getResource(
+                GuiUtil.CONFIGURATION.getProperty("mortar.imagesFolder")
+                        + GuiUtil.CONFIGURATION.getProperty("mortar.logo.icon.name"));
+        if (tmpIconURL == null) {
+            GuiUtil.LOGGER.log(Level.WARNING, "Logo icon could not be loaded.");
+            return;
+        }
+        aStage.getIcons().add(new Image(tmpIconURL.toExternalForm()));
+    }
+    //
+    /**
+     * Copies the name of the given molecule to the system clipboard.
+     *
+     * @param aMoleculeDataModel molecule whose name should be copied
+     */
+    public static void copyMoleculeNameToClipboard(MoleculeDataModel aMoleculeDataModel) {
+        if (aMoleculeDataModel == null || aMoleculeDataModel.getName() == null) {
+            return;
+        }
+        ClipboardContent tmpContent = new ClipboardContent();
+        tmpContent.putString(aMoleculeDataModel.getName());
+        Clipboard.getSystemClipboard().setContent(tmpContent);
     }
     //
     /**
@@ -755,4 +1082,86 @@ public class GuiUtil {
         return tmpPagination;
     }
     //</editor-fold>
+    /**
+     * Shows an enlarged view of the given molecule structure.
+     *
+     * @param aMoleculeDataModel molecule whose structure should be displayed
+     * @param anOwnerStage owner stage of the enlarged view
+     */
+    public static void showEnlargedStructureView(MoleculeDataModel aMoleculeDataModel, Stage anOwnerStage) {
+        //checks
+        Objects.requireNonNull(aMoleculeDataModel);
+        Objects.requireNonNull(anOwnerStage);
+        //initialization of the view
+        Stage tmpEnlargedStructureViewStage = new Stage();
+        StackPane tmpEnlargedStructureViewStackPane = new StackPane();
+        tmpEnlargedStructureViewStackPane.setStyle(
+                "-fx-background-color: WHITE; " +
+                        "-fx-effect: innershadow(gaussian, rgba(100, 100, 100, 0.9), " +
+                        GuiDefinitions.ENLARGED_STRUCTURE_VIEW_INNER_SHADOW_WIDTH / 2 + ", 0, 0, " +
+                        GuiDefinitions.ENLARGED_STRUCTURE_VIEW_INNER_SHADOW_WIDTH / 8 + ")"
+        );
+        Scene tmpScene = new Scene(tmpEnlargedStructureViewStackPane, GuiDefinitions.ENLARGED_STRUCTURE_VIEW_SCENE_INITIAL_WIDTH, GuiDefinitions.ENLARGED_STRUCTURE_VIEW_SCENE_INITIAL_HEIGHT);
+        tmpEnlargedStructureViewStage.setScene(tmpScene);
+        tmpEnlargedStructureViewStage.initModality(Modality.WINDOW_MODAL);
+        tmpEnlargedStructureViewStage.initOwner(anOwnerStage);
+        tmpEnlargedStructureViewStage.setTitle(Message.get("OverviewView.enlargedStructureView.title"));
+        GuiUtil.addLogoIcon(tmpEnlargedStructureViewStage);
+        tmpEnlargedStructureViewStage.setMinHeight(GuiDefinitions.ENLARGED_STRUCTURE_VIEW_MIN_HEIGHT_VALUE);
+        tmpEnlargedStructureViewStage.setMinWidth(GuiDefinitions.ENLARGED_STRUCTURE_VIEW_MIN_WIDTH_VALUE);
+        //generation of context menu for the options of copying the structure's image or SMILES String to the clipboard
+        ContextMenu tmpContextMenu = new ContextMenu();
+        //
+        try {
+            //depiction of the structure
+            ImageView tmpStructureImage = new ImageView(DepictionUtil.depictImage(
+                    aMoleculeDataModel.getAtomContainer(), 1.0,
+                    GuiDefinitions.ENLARGED_STRUCTURE_VIEW_SCENE_INITIAL_WIDTH * GuiDefinitions.ENLARGED_STRUCTURE_VIEW_IMAGE_TO_STACK_PANE_SIZE_RATIO,
+                    GuiDefinitions.ENLARGED_STRUCTURE_VIEW_SCENE_INITIAL_HEIGHT * GuiDefinitions.ENLARGED_STRUCTURE_VIEW_IMAGE_TO_STACK_PANE_SIZE_RATIO,
+                    true, true
+            ));
+            tmpEnlargedStructureViewStackPane.getChildren().add(tmpStructureImage);
+            //copy items of the structure context menu, without the "Enlarge Structure" item
+            tmpContextMenu.getItems().addAll(GuiUtil.createStructureMenuItems(aMoleculeDataModel, anOwnerStage, false));
+            //the context menu is registered on the pane so that it also opens on the white area around the structure
+            tmpEnlargedStructureViewStackPane.setOnContextMenuRequested(event -> GuiUtil.showContextMenu(tmpContextMenu, tmpEnlargedStructureViewStackPane, event));
+            //listener for size changes of the pane to fit the structure depiction to the pane size
+            //note: no Platform.runLater() needed, the listener already runs on the JavaFX application thread, and the
+            // pane's own size is already up to date when it changes
+            ChangeListener<Number> tmpPaneResizeEventListener = (observable, oldValue, newValue) -> {
+                tmpEnlargedStructureViewStackPane.getChildren().clear();
+                try {
+                    ImageView tmpUpdatedStructureImage = new ImageView(DepictionUtil.depictImage(aMoleculeDataModel.getAtomContainer(), 1.0,
+                                    tmpEnlargedStructureViewStackPane.getWidth() * GuiDefinitions.ENLARGED_STRUCTURE_VIEW_IMAGE_TO_STACK_PANE_SIZE_RATIO,
+                                    tmpEnlargedStructureViewStackPane.getHeight() * GuiDefinitions.ENLARGED_STRUCTURE_VIEW_IMAGE_TO_STACK_PANE_SIZE_RATIO,
+                                    true, true
+                            ));
+                    tmpEnlargedStructureViewStackPane.getChildren().add(tmpUpdatedStructureImage);
+                } catch (CDKException aCDKException) {
+                    //logging and guiMessageAlert at issues with structure depiction
+                    GuiUtil.LOGGER.log(Level.SEVERE, aCDKException.toString(), aCDKException);
+                    GuiUtil.guiMessageAlert(
+                            Alert.AlertType.WARNING,
+                            Message.get("OverviewView.enlargedStructureView.issueWithStructureDepiction.title"),
+                            Message.get("OverviewView.enlargedStructureView.issueWithStructureDepiction.header"),
+                            Message.get("OverviewView.enlargedStructureView.issueWithStructureDepiction.text")
+                    );
+                    tmpEnlargedStructureViewStage.close();
+                }
+            };
+            tmpEnlargedStructureViewStackPane.heightProperty().addListener(tmpPaneResizeEventListener);
+            tmpEnlargedStructureViewStackPane.widthProperty().addListener(tmpPaneResizeEventListener);
+            tmpEnlargedStructureViewStage.show();
+        } catch (CDKException aCDKException) {
+            //logging and guiMessageAlert at issues with structure depiction
+            GuiUtil.LOGGER.log(Level.SEVERE, aCDKException.toString(), aCDKException);
+            GuiUtil.guiMessageAlert(
+                    Alert.AlertType.WARNING,
+                    Message.get("OverviewView.enlargedStructureView.issueWithStructureDepiction.title"),
+                    Message.get("OverviewView.enlargedStructureView.issueWithStructureDepiction.header"),
+                    Message.get("OverviewView.enlargedStructureView.issueWithStructureDepiction.text")
+            );
+            tmpEnlargedStructureViewStage.close();
+        }
+    }
 }
