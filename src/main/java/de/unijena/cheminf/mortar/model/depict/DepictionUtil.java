@@ -25,6 +25,7 @@
 
 package de.unijena.cheminf.mortar.model.depict;
 
+import de.unijena.cheminf.mortar.message.Message;
 import de.unijena.cheminf.mortar.model.util.BasicDefinitions;
 
 import javafx.embed.swing.SwingFXUtils;
@@ -292,6 +293,9 @@ public class DepictionUtil {
             boolean aFillToFit,
             boolean isBackgroundWhite
     ) {
+        if (Objects.isNull(anAtomContainer)) {
+            return DepictionUtil.depictNullMoleculeErrorImage(aWidth, aHeight);
+        }
         try {
             BufferedImage tmpBufferedImage = DepictionUtil.depictBufferedImage(
                     anAtomContainer,
@@ -304,7 +308,7 @@ public class DepictionUtil {
         } catch (CDKException | NullPointerException anException) {
             DepictionUtil.LOGGER.log(Level.SEVERE, anException.toString(), anException);
             return DepictionUtil.depictErrorImage(
-                    anException.getMessage(),
+                    DepictionUtil.getErrorImageMessage(anException),
                     aWidth > 0 ? (int) aWidth : (int) BasicDefinitions.DEFAULT_IMAGE_WIDTH_DEFAULT,
                     aHeight > 0 ? (int) aHeight : (int) BasicDefinitions.DEFAULT_IMAGE_HEIGHT_DEFAULT);
         }
@@ -319,9 +323,9 @@ public class DepictionUtil {
      * @return Image of given String
      */
     public static Image depictErrorImage(String aMessage, int aWidth, int aHeight) {
-        String tmpMessage = Objects.requireNonNullElse(aMessage, "Error");
-        if (tmpMessage.isBlank()) {
-            tmpMessage = "Error";
+        String tmpMessage = aMessage;
+        if (Objects.isNull(tmpMessage) || tmpMessage.isBlank()) {
+            tmpMessage = Message.get("DepictionUtil.ErrorImage.defaultMessage");
         }
         if (aWidth <= 0 || aHeight <= 0) {
             aWidth = (int) BasicDefinitions.DEFAULT_IMAGE_WIDTH_DEFAULT;
@@ -533,11 +537,14 @@ public class DepictionUtil {
             boolean aFillToFit,
             boolean anIsBackgroundWhite
     ) {
+        if (Objects.isNull(anAtomContainer)) {
+            return DepictionUtil.depictNullMoleculeErrorImage(aWidth, aHeight);
+        }
         if (aHeight < BasicDefinitions.DEFAULT_IMAGE_TEXT_LABEL_HEIGHT) {
             DepictionUtil.LOGGER.log(Level.WARNING,
                     "Given image height is smaller than the required text label height");
             return DepictionUtil.depictErrorImage(
-                    "Image height < text label height!",
+                    Message.get("DepictionUtil.ErrorImage.imageHeightSmallerThanTextLabelHeight"),
                     aWidth > 0 ? (int) aWidth : (int) BasicDefinitions.DEFAULT_IMAGE_WIDTH_DEFAULT,
                     aHeight > 0 ? (int) aHeight : (int) BasicDefinitions.DEFAULT_IMAGE_HEIGHT_DEFAULT);
         }
@@ -554,37 +561,42 @@ public class DepictionUtil {
                     tmpMolBufferedImage.getHeight() + BasicDefinitions.DEFAULT_IMAGE_TEXT_LABEL_HEIGHT,
                     anIsBackgroundWhite ? BufferedImage.TYPE_INT_RGB : BufferedImage.TYPE_INT_ARGB);
             Graphics2D tmpGraphics2d = tmpBufferedImage.createGraphics();
-            DepictionUtil.configureGraphics2D(tmpGraphics2d);
-            if (anIsBackgroundWhite) {
-                tmpGraphics2d.setColor(Color.WHITE);
-                tmpGraphics2d.fillRect(0, 0, tmpBufferedImage.getWidth(), tmpBufferedImage.getHeight());
+            try {
+                DepictionUtil.configureGraphics2D(tmpGraphics2d);
+                if (anIsBackgroundWhite) {
+                    //this fill is independent of the CDK background workaround in depictBufferedImage() and must stay
+                    // when that workaround is removed, because it also covers the text label strip below the structure
+                    tmpGraphics2d.setColor(Color.WHITE);
+                    tmpGraphics2d.fillRect(0, 0, tmpBufferedImage.getWidth(), tmpBufferedImage.getHeight());
+                }
+                tmpGraphics2d.drawImage(tmpMolBufferedImage, 0, 0,null);
+                tmpGraphics2d.setColor(Color.BLACK);
+                tmpGraphics2d.setFont(new Font(DepictionUtil.FONT_NAME_FOR_IMAGE_WITH_TEXT,
+                        DepictionUtil.FONT_STYLE_FOR_IMAGE_WITH_TEXT,
+                        DepictionUtil.FONT_SIZE_FOR_IMAGE_WITH_TEXT));
+                FontMetrics tmpFontMetric = tmpGraphics2d.getFontMetrics();
+                int tmpTextWidth = tmpFontMetric.stringWidth(aText);
+                tmpGraphics2d.drawString(
+                        aText,
+                        (tmpBufferedImage.getWidth() / 2) - tmpTextWidth / 2,
+                        tmpBufferedImage.getHeight() - tmpFontMetric.getDescent());
+            } finally {
+                tmpGraphics2d.dispose();
             }
-            tmpGraphics2d.drawImage(tmpMolBufferedImage, 0, 0,null);
-            tmpGraphics2d.setColor(Color.BLACK);
-            tmpGraphics2d.setFont(new Font(DepictionUtil.FONT_NAME_FOR_IMAGE_WITH_TEXT,
-                    DepictionUtil.FONT_STYLE_FOR_IMAGE_WITH_TEXT,
-                    DepictionUtil.FONT_SIZE_FOR_IMAGE_WITH_TEXT));
-            FontMetrics tmpFontMetric = tmpGraphics2d.getFontMetrics();
-            int tmpTextWidth = tmpFontMetric.stringWidth(aText);
-            tmpGraphics2d.drawString(
-                    aText,
-                    (tmpBufferedImage.getWidth() / 2) - tmpTextWidth / 2,
-                    tmpBufferedImage.getHeight() - tmpFontMetric.getDescent());
-            tmpGraphics2d.dispose();
             return SwingFXUtils.toFXImage(tmpBufferedImage, null);
-        } catch (CDKException anException) {
+        } catch (CDKException | NullPointerException anException) {
             DepictionUtil.LOGGER.log(Level.SEVERE, anException.toString(), anException);
             return DepictionUtil.depictErrorImage(
-                    anException.getMessage(),
+                    DepictionUtil.getErrorImageMessage(anException),
                     aWidth > 0 ? (int) aWidth : (int) BasicDefinitions.DEFAULT_IMAGE_WIDTH_DEFAULT,
                     aHeight > 0 ? (int) aHeight : (int) BasicDefinitions.DEFAULT_IMAGE_HEIGHT_DEFAULT);
         }
     }
     //</editor-fold>
     //
-    //<editor-fold desc="private static methods" defaultstate="collapsed">
+    //<editor-fold desc="package-private static methods" defaultstate="collapsed">
     /**
-     * Creates and returns a BufferedImage of given IAtomContainer.
+     * Creates and returns a BufferedImage of given IAtomContainer. Package-private to be accessible in tests.
      *
      * @param anAtomContainer IAtomContainer; the molecule to depict
      * @param aZoom double; the zoom is a scaling factor, specifying a zoom of 2 is double size, 0.5 half size, etc.
@@ -596,7 +608,7 @@ public class DepictionUtil {
      * @return BufferedImage of given IAtomContainer
      * @throws CDKException if a depiction cannot be generated
      */
-    private static BufferedImage depictBufferedImage(
+    static BufferedImage depictBufferedImage(
             IAtomContainer anAtomContainer,
             double aZoom,
             double aWidth,
@@ -614,7 +626,64 @@ public class DepictionUtil {
         if (aFillToFit) {
             tmpGenerator = tmpGenerator.withFillToFit();
         }
-        return tmpGenerator.depict(anAtomContainer).toImg();
+        BufferedImage tmpDepiction = tmpGenerator.depict(anAtomContainer).toImg();
+        if (!isBackgroundWhite) {
+            return tmpDepiction;
+        }
+        //workaround: since CDK 2.14, toImg() does not draw the background color (the background rectangle gets a
+        // negative height under the y-flip transform of the AWTDrawVisitor and is not filled), so the image stays
+        // transparent; therefore, the depiction is drawn onto an opaque white image here
+        //TODO: remove this workaround again (return the toImg() result directly) when updating to the next CDK release
+        // after 2.14.1; the root issue is already fixed upstream by CDK commit 6f487ba388 (2026-11-13), which makes
+        // the depiction classes pass a negative height that the y-flip turns into a positive one
+        BufferedImage tmpWhiteBackgroundImage = new BufferedImage(
+                tmpDepiction.getWidth(),
+                tmpDepiction.getHeight(),
+                BufferedImage.TYPE_INT_RGB);
+        Graphics2D tmpGraphics2d = tmpWhiteBackgroundImage.createGraphics();
+        try {
+            tmpGraphics2d.setColor(Color.WHITE);
+            tmpGraphics2d.fillRect(0, 0, tmpWhiteBackgroundImage.getWidth(), tmpWhiteBackgroundImage.getHeight());
+            tmpGraphics2d.drawImage(tmpDepiction, 0, 0, null);
+        } finally {
+            tmpGraphics2d.dispose();
+        }
+        return tmpWhiteBackgroundImage;
+    }
+    //</editor-fold>
+    //
+    //<editor-fold desc="private static methods" defaultstate="collapsed">
+    /**
+     * Returns the message to show in an error image for the given exception caught during depiction. CDK exception
+     * messages are shown as they are; other exceptions (e.g. unexpected NullPointerExceptions) only get a generic
+     * message, because their JVM-generated messages are not meaningful to users. The full exception is logged by the
+     * caller anyway. A null molecule is checked for before depiction and does not get here,
+     * see {@link #depictNullMoleculeErrorImage(double, double)}.
+     *
+     * @param anException the exception caught during depiction
+     * @return message for the error image; may be null, which depictErrorImage() replaces with a generic message
+     */
+    private static String getErrorImageMessage(Exception anException) {
+        if (anException instanceof CDKException) {
+            return anException.getMessage();
+        }
+        return Message.get("DepictionUtil.ErrorImage.depictionFailed");
+    }
+    //
+    /**
+     * Returns the error image for a null molecule. Some callers pass null on purpose, e.g. the histogram view when
+     * the SMILES code of a fragment cannot be parsed, and rely on this error image.
+     *
+     * @param aWidth double for image width; the default width is used if it is not positive
+     * @param aHeight double for image height; the default height is used if it is not positive
+     * @return error image stating that no molecule was given
+     */
+    private static Image depictNullMoleculeErrorImage(double aWidth, double aHeight) {
+        DepictionUtil.LOGGER.log(Level.WARNING, "Null molecule provided for depiction, returning an error image");
+        return DepictionUtil.depictErrorImage(
+                Message.get("DepictionUtil.ErrorImage.nullMolecule"),
+                aWidth > 0 ? (int) aWidth : (int) BasicDefinitions.DEFAULT_IMAGE_WIDTH_DEFAULT,
+                aHeight > 0 ? (int) aHeight : (int) BasicDefinitions.DEFAULT_IMAGE_HEIGHT_DEFAULT);
     }
     //
     /**

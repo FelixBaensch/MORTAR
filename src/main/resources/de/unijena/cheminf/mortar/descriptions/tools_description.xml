@@ -32,6 +32,12 @@
         <license>LGPL v2.1</license>
     </externalTool>
     <externalTool>
+        <name>CDK-Scaffold</name>
+        <version>2.14</version>
+        <author>CDK Community</author>
+        <license>LGPL v2.1</license>
+    </externalTool>
+    <externalTool>
         <name>MolWURCS</name>
         <version>0.12.1</version>
         <author>WURCS Working Group</author>
