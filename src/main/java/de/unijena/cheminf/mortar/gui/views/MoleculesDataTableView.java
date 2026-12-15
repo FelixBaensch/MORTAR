@@ -158,6 +158,7 @@ public class MoleculesDataTableView extends TableView implements IDataTableView 
         this.copyMenuItem = GuiUtil.createCopyMenuItem();
     }
     //
+    //<editor-fold desc="private methods" defaultstate="collapsed">
     /**
      * Shows the context menu for the table cell the context menu was requested for (right-clicked or focused).
      *

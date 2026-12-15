@@ -36,8 +36,9 @@ import de.unijena.cheminf.mortar.model.data.MoleculeDataModel;
 import de.unijena.cheminf.mortar.model.depict.DepictionUtil;
 import de.unijena.cheminf.mortar.model.util.CollectionUtil;
 
-import javafx.application.Platform;
 import javafx.beans.value.ChangeListener;
+import javafx.geometry.Bounds;
+import javafx.geometry.Point2D;
 import javafx.scene.Node;
 import javafx.scene.Scene;
 import javafx.scene.control.Alert;
@@ -642,10 +643,84 @@ public class GuiUtil {
      * @param aContextMenuEvent the context menu request event
      */
     public static void showContextMenu(ContextMenu aContextMenu, Node aNode, ContextMenuEvent aContextMenuEvent) {
+        GuiUtil.showContextMenu(aContextMenu, aNode, aContextMenuEvent.getScreenX(), aContextMenuEvent.getScreenY());
+    }
+    //
+    /**
+     * Shows the given context menu at the given screen position, for the window of the given node. The menu is shown
+     * for the window instead of the node because JavaFX does not auto-hide a context menu on mouse presses on the node
+     * it was shown for, so this way any mouse press in the window closes the menu.
+     *
+     * @param aContextMenu the context menu to show
+     * @param aNode the node the context menu was requested for
+     * @param aScreenX x screen coordinate of the menu's top left corner
+     * @param aScreenY y screen coordinate of the menu's top left corner
+     */
+    public static void showContextMenu(ContextMenu aContextMenu, Node aNode, double aScreenX, double aScreenY) {
         if (aNode.getScene() == null || aNode.getScene().getWindow() == null) {
             return;
         }
-        aContextMenu.show(aNode.getScene().getWindow(), aContextMenuEvent.getScreenX(), aContextMenuEvent.getScreenY());
+        aContextMenu.show(aNode.getScene().getWindow(), aScreenX, aScreenY);
+    }
+    //
+    /**
+     * Returns the screen position at which the context menu for the given table position should be shown. For a mouse
+     * request, this is the position of the mouse click. For a keyboard request (Menu key or Shift+F10), JavaFX reports
+     * a fixed point inside the table view instead of the focused cell, so the centre of the visible part of the focused
+     * cell is returned. If that cell is currently not displayed (e.g. scrolled out of view), the position of the
+     * request is used as fallback.
+     *
+     * @param aTableView the table view that received the context menu request
+     * @param aTablePosition the table position the context menu was requested for
+     * @param aContextMenuEvent the context menu request event
+     * @return screen position for the context menu
+     */
+    private static Point2D getContextMenuScreenPosition(TableView aTableView, TablePosition aTablePosition, ContextMenuEvent aContextMenuEvent) {
+        Point2D tmpEventPosition = new Point2D(aContextMenuEvent.getScreenX(), aContextMenuEvent.getScreenY());
+        if (!aContextMenuEvent.isKeyboardTrigger()) {
+            return tmpEventPosition;
+        }
+        Bounds tmpTableBounds = aTableView.localToScreen(aTableView.getBoundsInLocal());
+        if (tmpTableBounds == null) {
+            return tmpEventPosition;
+        }
+        for (Node tmpNode : aTableView.lookupAll(".table-cell")) {
+            if (!(tmpNode instanceof TableCell tmpCell)
+                    || tmpCell.isEmpty()
+                    || tmpCell.getIndex() != aTablePosition.getRow()
+                    || tmpCell.getTableColumn() != aTablePosition.getTableColumn()
+                    || !GuiUtil.isVisibleInside(tmpCell, aTableView)) {
+                continue;
+            }
+            Bounds tmpCellBounds = tmpCell.localToScreen(tmpCell.getBoundsInLocal());
+            if (tmpCellBounds == null || !tmpCellBounds.intersects(tmpTableBounds)) {
+                continue;
+            }
+            //centre of the part of the cell that lies inside the table view, so partly scrolled out cells work as well
+            double tmpMinX = Math.max(tmpCellBounds.getMinX(), tmpTableBounds.getMinX());
+            double tmpMaxX = Math.min(tmpCellBounds.getMaxX(), tmpTableBounds.getMaxX());
+            double tmpMinY = Math.max(tmpCellBounds.getMinY(), tmpTableBounds.getMinY());
+            double tmpMaxY = Math.min(tmpCellBounds.getMaxY(), tmpTableBounds.getMaxY());
+            return new Point2D((tmpMinX + tmpMaxX) / 2.0, (tmpMinY + tmpMaxY) / 2.0);
+        }
+        return tmpEventPosition;
+    }
+    //
+    /**
+     * Returns whether the given node and all of its parents up to (excluding) the given ancestor are visible. Used to
+     * skip table cells that the table's virtual flow keeps for reuse but does not display.
+     *
+     * @param aNode the node to check
+     * @param anAncestor ancestor node at which the check stops
+     * @return true if the node is visible inside the ancestor
+     */
+    private static boolean isVisibleInside(Node aNode, Node anAncestor) {
+        for (Node tmpNode = aNode; tmpNode != null && tmpNode != anAncestor; tmpNode = tmpNode.getParent()) {
+            if (!tmpNode.isVisible()) {
+                return false;
+            }
+        }
+        return true;
     }
     //
     /**
@@ -674,7 +749,8 @@ public class GuiUtil {
             return;
         }
         aContextMenu.getItems().setAll(tmpMenuItems);
-        GuiUtil.showContextMenu(aContextMenu, aTableView, aContextMenuEvent);
+        Point2D tmpScreenPosition = GuiUtil.getContextMenuScreenPosition(aTableView, tmpTablePosition, aContextMenuEvent);
+        GuiUtil.showContextMenu(aContextMenu, aTableView, tmpScreenPosition.getX(), tmpScreenPosition.getY());
     }
     //
     /**
@@ -922,7 +998,9 @@ public class GuiUtil {
             //the context menu is registered on the pane so that it also opens on the white area around the structure
             tmpEnlargedStructureViewStackPane.setOnContextMenuRequested(event -> GuiUtil.showContextMenu(tmpContextMenu, tmpEnlargedStructureViewStackPane, event));
             //listener for size changes of the pane to fit the structure depiction to the pane size
-            ChangeListener<Number> tmpPaneResizeEventListener = (observable, oldValue, newValue) -> Platform.runLater(() -> {
+            //note: no Platform.runLater() needed, the listener already runs on the JavaFX application thread, and the
+            // pane's own size is already up to date when it changes
+            ChangeListener<Number> tmpPaneResizeEventListener = (observable, oldValue, newValue) -> {
                 tmpEnlargedStructureViewStackPane.getChildren().clear();
                 try {
                     ImageView tmpUpdatedStructureImage = new ImageView(DepictionUtil.depictImage(aMoleculeDataModel.getAtomContainer(), 1.0,
@@ -942,7 +1020,7 @@ public class GuiUtil {
                     );
                     tmpEnlargedStructureViewStage.close();
                 }
-            });
+            };
             tmpEnlargedStructureViewStackPane.heightProperty().addListener(tmpPaneResizeEventListener);
             tmpEnlargedStructureViewStackPane.widthProperty().addListener(tmpPaneResizeEventListener);
             tmpEnlargedStructureViewStage.show();
