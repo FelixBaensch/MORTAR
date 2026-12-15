@@ -41,14 +41,17 @@ import javafx.scene.control.CheckBox;
 import javafx.scene.control.ContextMenu;
 import javafx.scene.control.MenuItem;
 import javafx.scene.control.TableColumn;
+import javafx.scene.control.TablePosition;
 import javafx.scene.control.TableView;
 import javafx.scene.control.cell.CheckBoxTableCell;
 import javafx.scene.control.cell.PropertyValueFactory;
 import javafx.scene.control.cell.TextFieldTableCell;
 import javafx.scene.image.Image;
-import javafx.scene.image.ImageView;
+import javafx.scene.input.ContextMenuEvent;
 import javafx.scene.layout.BorderPane;
+import javafx.stage.Stage;
 
+import java.util.ArrayList;
 import java.util.List;
 
 /**
@@ -150,15 +153,43 @@ public class MoleculesDataTableView extends TableView implements IDataTableView 
         this.getColumns().addAll(this.selectionColumn, this.nameColumn, this.structureColumn);
         //context menu
         this.contextMenu = new ContextMenu();
-        this.setContextMenu(this.contextMenu);
+        this.setOnContextMenuRequested(this::showContextMenuForTableCell);
         //-copyMenuItem
-        this.copyMenuItem = new MenuItem(Message.get("TableView.contextMenu.copyMenuItem"));
-        String tmpCopyIconURL = this.getClass().getClassLoader().getResource(
-                this.configuration.getProperty("mortar.imagesFolder")
-                        + this.configuration.getProperty("mortar.icon.copy.name")).toExternalForm();
-        this.copyMenuItem.setGraphic(new ImageView(new Image(tmpCopyIconURL)));
-        this.contextMenu.getItems().add(this.copyMenuItem);
+        this.copyMenuItem = GuiUtil.createCopyMenuItem();
     }
+    //
+    //<editor-fold desc="private methods" defaultstate="collapsed">
+    /**
+     * Shows the context menu for the table cell the context menu was requested for (right-clicked or focused).
+     *
+     * @param aContextMenuEvent the context menu request event
+     */
+    private void showContextMenuForTableCell(ContextMenuEvent aContextMenuEvent) {
+        GuiUtil.showCellContextMenu(this, this.contextMenu, aContextMenuEvent, this::createContextMenuItems);
+    }
+    //
+    /**
+     * Returns the context menu items matching the column of the given table position: no menu for the selection
+     * column, a simple copy menu item for the name column and the harmonised structure context menu for the structure
+     * column.
+     *
+     * @param aTablePosition the table position the context menu was requested for
+     * @param anOwnerStage the stage of the table view
+     * @return list of the context menu items, empty if no context menu should be shown
+     */
+    private List<MenuItem> createContextMenuItems(TablePosition aTablePosition, Stage anOwnerStage) {
+        TableColumn tmpColumn = aTablePosition.getTableColumn();
+        List<MenuItem> tmpMenuItems = new ArrayList<>();
+        if (tmpColumn == this.nameColumn) {
+            tmpMenuItems.add(this.copyMenuItem);
+        } else if (tmpColumn == this.structureColumn) {
+            MoleculeDataModel tmpMolecule = (MoleculeDataModel) this.getItems().get(aTablePosition.getRow());
+            tmpMenuItems.addAll(GuiUtil.createStructureMenuItems(tmpMolecule, anOwnerStage));
+        }
+        //selection column: no context menu, the list stays empty
+        return tmpMenuItems;
+    }
+    //</editor-fold>
     //
     //<editor-fold desc="public methods" defaultstate="collapsed">
     /**
