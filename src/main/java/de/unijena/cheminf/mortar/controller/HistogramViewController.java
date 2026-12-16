@@ -643,10 +643,13 @@ public class HistogramViewController implements IViewToolController {
             tmpCurrentlySetFrequencyOptionDisplayName = HistogramViewController.DEFAULT_DISPLAY_FREQUENCY.getDisplayName();
         }
         this.histogramView.getFrequencyComboBox().setValue(tmpCurrentlySetFrequencyOptionDisplayName);
-        if (this.fragmentListCopy.size() < this.displayedFragmentsNumberSetting.get()) {
-            this.displayedFragmentsNumberSetting.set(this.fragmentListCopy.size());
+        //note: the setting is not lowered to the number of fragments of a small fragmentation here because it would then
+        // stay that low for all following, larger fragmentations, see getNumberOfFragmentsToDisplay(); a value that is
+        // not positive, e.g. persisted by an older version, is invalid and reset to default
+        if (this.displayedFragmentsNumberSetting.get() < 1) {
+            this.displayedFragmentsNumberSetting.set(HistogramViewController.DEFAULT_NUMBER_OF_DISPLAYED_FRAGMENTS);
         }
-        this.histogramView.getDisplayedFragmentsNumberTextField().setText(Integer.toString(this.displayedFragmentsNumberSetting.get()));
+        this.histogramView.getDisplayedFragmentsNumberTextField().setText(Integer.toString(this.getNumberOfFragmentsToDisplay()));
         //note: settings are updated for persistence in the listeners on the checkboxes added below
         this.histogramView.getDisplayBarLabelsCheckBox().setSelected(this.displayBarLabelsSetting.get());
         this.histogramView.getDisplayBarShadowsCheckBox().setSelected(this.displayBarShadowsSetting.get());
@@ -656,10 +659,10 @@ public class HistogramViewController implements IViewToolController {
         //
         //<editor-fold desc="Initialise histogram with given settings and add listeners" defaultstate="collapsed">
         Double[] tmpHistogramHeightFactorAndCategoryGap = this.calculateBarSpacing(
-                this.displayedFragmentsNumberSetting.get(),
+                this.getNumberOfFragmentsToDisplay(),
                 this.getBarWidthOptionEnumConstantFromDisplayName(this.histogramView.getBarWidthsComboBox().getValue()));
         this.histogramChart = this.createHistogram(
-                this.displayedFragmentsNumberSetting.get(),
+                this.getNumberOfFragmentsToDisplay(),
                 this.histogramView,
                 this.maximumSMILESLengthSetting.get(),
                 this.histogramView.getDisplayBarLabelsCheckBox(),
@@ -681,6 +684,17 @@ public class HistogramViewController implements IViewToolController {
     //</editor-fold>
     //
     //<editor-fold desc="private methods" defaultstate="collapsed">
+    /**
+     * Returns the number of fragments to display in the histogram, i.e. the displayed fragments number setting, but at
+     * most the number of fragments of the currently displayed fragmentation. The setting itself is not lowered to the
+     * number of fragments, because it would otherwise stay that low for all fragmentations displayed afterwards.
+     *
+     * @return the number of fragments to display
+     */
+    private int getNumberOfFragmentsToDisplay() {
+        return Math.min(this.displayedFragmentsNumberSetting.get(), this.fragmentListCopy.size());
+    }
+    //
     /**
      * Create a configurable histogram, called once when the view is shown and again whenever the apply button is used.
      * All data is stored in corresponding lists (the x-axis data are either fragment or molecule frequencies).
@@ -861,7 +875,7 @@ public class HistogramViewController implements IViewToolController {
         //adding text formatter that only accepts integers and turns the input strings into those to the two text fields
         this.histogramView.getDisplayedFragmentsNumberTextField().setTextFormatter(
                 new TextFormatter<>(GuiUtil.getStringToIntegerConverter(),
-                        this.displayedFragmentsNumberSetting.get(), //default value
+                        this.getNumberOfFragmentsToDisplay(), //default value
                         GuiUtil.getPositiveIntegerFilter(false))
         );
         this.histogramView.getMaximumSMILESLengthTextField().setTextFormatter(
@@ -895,8 +909,8 @@ public class HistogramViewController implements IViewToolController {
                 //displayed fragments nr text field is empty -> reset this setting to default and parse maximum SMILES length
                 // setting from text field
                 this.maximumSMILESLengthSetting.set(Integer.parseInt(this.histogramView.getMaximumSMILESLengthTextFieldContent()));
-                this.displayedFragmentsNumberSetting.set(Math.min(this.fragmentListCopy.size(), HistogramViewController.DEFAULT_NUMBER_OF_DISPLAYED_FRAGMENTS));
-                this.histogramView.getDisplayedFragmentsNumberTextField().setText(String.valueOf(this.displayedFragmentsNumberSetting.get()));
+                this.displayedFragmentsNumberSetting.set(HistogramViewController.DEFAULT_NUMBER_OF_DISPLAYED_FRAGMENTS);
+                this.histogramView.getDisplayedFragmentsNumberTextField().setText(String.valueOf(this.getNumberOfFragmentsToDisplay()));
             } else {
                 //both text fields have values -> parse and check
                 this.displayedFragmentsNumberSetting.set(Integer.parseInt(this.histogramView.getDisplayedFragmentsNumberTextFieldContent()));
@@ -909,15 +923,21 @@ public class HistogramViewController implements IViewToolController {
                     return;
                 }
             }
+            //a number below 1 is invalid; the input filter of the text field should prevent it, but if it occurs anyway, it
+            // is reset to default like an empty text field
+            if (this.displayedFragmentsNumberSetting.get() < 1) {
+                this.displayedFragmentsNumberSetting.set(HistogramViewController.DEFAULT_NUMBER_OF_DISPLAYED_FRAGMENTS);
+                this.histogramView.getDisplayedFragmentsNumberTextField().setText(String.valueOf(this.getNumberOfFragmentsToDisplay()));
+            }
             HistogramViewController.BarWidthOption tmpBarWidthSettingEnumValue = this.getBarWidthOptionEnumConstantFromDisplayName(
                     this.histogramView.getBarWidthsComboBox().getValue());
             this.barWidthSetting.set(tmpBarWidthSettingEnumValue);
             Double[] tmpHistogramSizeGap = this.calculateBarSpacing(
-                    this.displayedFragmentsNumberSetting.get(),
+                    this.getNumberOfFragmentsToDisplay(),
                     tmpBarWidthSettingEnumValue);
             this.displayFrequencySetting.set(this.getFrequencyOptionEnumConstantFromDisplayName(this.histogramView.getFrequencyComboBox().getValue()));
             this.histogramChart = this.createHistogram(
-                    this.displayedFragmentsNumberSetting.get(),
+                    this.getNumberOfFragmentsToDisplay(),
                     this.histogramView,
                     this.maximumSMILESLengthSetting.get(),
                     this.histogramView.getDisplayBarLabelsCheckBox(),

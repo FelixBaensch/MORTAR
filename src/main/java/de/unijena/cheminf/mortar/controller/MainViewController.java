@@ -26,15 +26,18 @@
 package de.unijena.cheminf.mortar.controller;
 
 import de.unijena.cheminf.mortar.configuration.IConfiguration;
-import de.unijena.cheminf.mortar.gui.controls.CustomPaginationSkin;
 import de.unijena.cheminf.mortar.gui.controls.GridTabForTableView;
 import de.unijena.cheminf.mortar.gui.util.GuiDefinitions;
 import de.unijena.cheminf.mortar.gui.util.GuiUtil;
+import de.unijena.cheminf.mortar.gui.views.FragmentationResultTabView;
 import de.unijena.cheminf.mortar.gui.views.FragmentsDataTableView;
+import de.unijena.cheminf.mortar.gui.views.FragmentsTabView;
 import de.unijena.cheminf.mortar.gui.views.IDataTableView;
 import de.unijena.cheminf.mortar.gui.views.ItemizationDataTableView;
+import de.unijena.cheminf.mortar.gui.views.ItemizationTabView;
 import de.unijena.cheminf.mortar.gui.views.MainView;
 import de.unijena.cheminf.mortar.gui.views.MoleculesDataTableView;
+import de.unijena.cheminf.mortar.gui.views.MoleculesTabView;
 import de.unijena.cheminf.mortar.message.Message;
 import de.unijena.cheminf.mortar.model.data.FragmentDataModel;
 import de.unijena.cheminf.mortar.model.data.MoleculeDataModel;
@@ -52,42 +55,35 @@ import de.unijena.cheminf.mortar.model.util.LogUtil;
 
 import javafx.application.Platform;
 import javafx.beans.Observable;
-import javafx.beans.binding.Bindings;
 import javafx.beans.property.BooleanProperty;
 import javafx.beans.property.SimpleBooleanProperty;
 import javafx.collections.FXCollections;
+import javafx.collections.ListChangeListener;
 import javafx.collections.ObservableList;
 import javafx.concurrent.Task;
-import javafx.event.EventHandler;
+import javafx.concurrent.Worker;
+import javafx.event.Event;
 import javafx.event.EventType;
-import javafx.geometry.Insets;
-import javafx.geometry.Pos;
 import javafx.scene.Scene;
 import javafx.scene.control.Alert;
 import javafx.scene.control.Button;
 import javafx.scene.control.ButtonType;
-import javafx.scene.control.ComboBox;
-import javafx.scene.control.Pagination;
 import javafx.scene.control.ProgressBar;
-import javafx.scene.control.SortEvent;
 import javafx.scene.control.Tab;
 import javafx.scene.control.TabPane;
 import javafx.scene.control.TableView;
-import javafx.scene.control.Tooltip;
 import javafx.scene.image.Image;
 import javafx.scene.input.Dragboard;
 import javafx.scene.input.KeyCode;
 import javafx.scene.input.KeyEvent;
 import javafx.scene.input.TransferMode;
-import javafx.scene.layout.HBox;
-import javafx.scene.layout.Priority;
-import javafx.scene.layout.VBox;
 import javafx.stage.Stage;
 import javafx.stage.WindowEvent;
 
 import java.io.File;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Objects;
 import java.util.Set;
@@ -183,11 +179,11 @@ public class MainViewController {
      */
     private String importedFileName;
     /**
-     * Thread for molecule exports, so GUI thread is always responsive.
+     * Thread for molecule exports, so GUI thread is always responsive. Null if no export is running.
      */
     private Thread exporterThread;
     /**
-     * Task for molecule file export.
+     * Task for molecule file export. Null if no export is running.
      */
     private Task<List<String>> exportTask;
     /**
@@ -380,12 +376,41 @@ public class MainViewController {
                 keyEvent.consume();
             }
         });
+        //cleans up the data of closed fragmentation result tabs, however they were removed
+        this.mainTabPane.getTabs().addListener((ListChangeListener<Tab>) this::cleanUpAfterTabRemoval);
+        this.mainTabPane.getSelectionModel().selectedItemProperty().addListener(
+                (tmpObservable, tmpOldTab, tmpNewTab) -> {
+                    if (tmpNewTab instanceof GridTabForTableView tmpGridTabView) {
+                        switch (tmpGridTabView) {
+                            case MoleculesTabView ignored -> {
+                                this.mainView.getMainMenuBar().getFragmentsExportMenu().setDisable(true);
+                                this.mainView.getMainMenuBar().getItemsExportMenu().setDisable(true);
+                            }
+                            //a fragmentation without fragments has nothing to export
+                            case FragmentsTabView tmpFragmentsTab -> {
+                                this.mainView.getMainMenuBar().getFragmentsExportMenu().setDisable(!tmpFragmentsTab.hasFragments());
+                                this.mainView.getMainMenuBar().getItemsExportMenu().setDisable(true);
+                            }
+                            case ItemizationTabView tmpItemizationTab -> {
+                                this.mainView.getMainMenuBar().getFragmentsExportMenu().setDisable(true);
+                                this.mainView.getMainMenuBar().getItemsExportMenu().setDisable(!tmpItemizationTab.hasFragments());
+                            }
+                            default -> throw new IllegalStateException("Unexpected value: " + tmpGridTabView);
+                        }
+                    }
+                }
+        );
         this.mainTabPane.getSelectionModel().selectedItemProperty().addListener((observable, oldValue, newValue) -> Platform.runLater(() -> {
             if (newValue == null) {
                 return;
             }
-            this.mainView.getMainMenuBar().getHistogramViewerMenuItem().setDisable(newValue.getId().equals(TabNames.MOLECULES.toString()));
-            this.mainView.getMainMenuBar().getOverviewViewMenuItem().setDisable(newValue.getId().equals(TabNames.ITEMIZATION.toString()));
+            //the histogram needs fragments, so it is disabled for the molecules tab and fragmentations without fragments
+            boolean tmpHasFragments = newValue instanceof FragmentationResultTabView tmpResultTab && tmpResultTab.hasFragments();
+            this.mainView.getMainMenuBar().getHistogramViewerMenuItem().setDisable(!tmpHasFragments);
+            this.mainView.getMainMenuBar().getOverviewViewMenuItem().setDisable(
+                    newValue.getId().equals(TabNames.ITEMIZATION.toString())
+                            || (newValue.getId().equals(TabNames.FRAGMENTS.toString()) && !tmpHasFragments)
+            );
         }));
         this.mainView.getMainCenterPane().setOnDragOver(aDragEvent -> {
             if (aDragEvent.getGestureSource() != this.mainView.getMainCenterPane() && aDragEvent.getDragboard().hasFiles()){
@@ -441,19 +466,43 @@ public class MainViewController {
      * @return true if "OK" was clicked, false for "Cancel"
      */
     private boolean isFragmentationStopAndDataLossConfirmed() {
-        ButtonType tmpConfirmationResult;
         if (this.isFragmentationRunning) {
-            tmpConfirmationResult = GuiUtil.guiConfirmationAlert(
+            ButtonType tmpConfirmationResult = GuiUtil.guiConfirmationAlert(
                     Message.get("MainViewController.Warning.FragmentationRunning.Title"),
                     Message.get("MainViewController.Warning.FragmentationRunning.Header"),
                     Message.get("MainViewController.Warning.FragmentationRunning.Content"));
+            return tmpConfirmationResult == ButtonType.OK;
         } else {
-            tmpConfirmationResult = GuiUtil.guiConfirmationAlert(
-                    Message.get("MainViewController.Warning.DataLoss.Title"),
-                    Message.get("MainViewController.Warning.DataLoss.Header"),
-                    Message.get("MainViewController.Warning.DataLoss.Content"));
+            return this.isDataLossConfirmed("MainViewController.Warning.DataLoss");
         }
-        return tmpConfirmationResult == ButtonType.OK;
+    }
+    //
+    /**
+     * Opens a dialog to warn the user that data will be lost, if this warning is activated in the settings. The
+     * dialog contains a checkbox to deactivate the warning, which can only be reactivated via the global settings.
+     *
+     * @param aMessageKeyPrefix prefix of the message keys for the title, header, and content of the dialog, which
+     *                          are expected to end with ".Title", ".Header", and ".Content", respectively
+     * @return true if "OK" was clicked or the warning is deactivated, false for "Cancel"
+     */
+    private boolean isDataLossConfirmed(String aMessageKeyPrefix) {
+        if (!this.settingsContainer.getShowDataWillBeLostWarningSetting()) {
+            return true;
+        }
+        GuiUtil.CheckboxAndButtonResult tmpCheckboxAndConfirmationResult = GuiUtil.guiConfirmationAlertWithCheckbox(
+                Message.get(aMessageKeyPrefix + ".Title"),
+                Message.get(aMessageKeyPrefix + ".Header"),
+                Message.get(aMessageKeyPrefix + ".Content"),
+                Message.get("SettingsContainer.showDataWillBeLostWarning.checkbox.text")
+        );
+        if (tmpCheckboxAndConfirmationResult.buttonType() != ButtonType.OK) {
+            return false;
+        }
+        if (tmpCheckboxAndConfirmationResult.checkboxChecked()) {
+            // NOTE: This setting can only be reactivated via the global settings.
+            this.settingsContainer.setShowDataWillBeLostWarningSetting(false);
+        }
+        return true;
     }
     //
     /**
@@ -630,25 +679,30 @@ public class MainViewController {
                     Message.get("Exporter.confirmationAlert.moleculesTabSelected.text"));
             return;
         }
+        GridTabForTableView tmpSelectedTab = (GridTabForTableView) this.mainTabPane.getSelectionModel().getSelectedItem();
+        String tmpFragmentationName = tmpSelectedTab.getFragmentationNameOutOfTitle();
+        if (tmpFragmentationName == null || this.mapOfFragmentDataModelLists.get(tmpFragmentationName) == null) {
+            GuiUtil.guiMessageAlert(
+                    Alert.AlertType.INFORMATION,
+                    Message.get("Exporter.MessageAlert.NoDataAvailable.title"),
+                    Message.get("Exporter.MessageAlert.NoDataAvailable.header"),
+                    null
+            );
+            return;
+        }
+        List<FragmentDataModel> tmpFragmentsList = new ArrayList<>(this.mapOfFragmentDataModelLists.get(tmpFragmentationName));
+        if (tmpFragmentsList.isEmpty()) {
+            GuiUtil.guiMessageAlert(
+                    Alert.AlertType.INFORMATION,
+                    Message.get("Exporter.MessageAlert.NoDataAvailable.title"),
+                    Message.get("Exporter.MessageAlert.NoDataAvailable.header"),
+                    null
+            );
+            return;
+        }
         switch (anExportType) {
-            case Exporter.ExportTypes.FRAGMENT_CSV_FILE, Exporter.ExportTypes.FRAGMENT_PDB_FILE, Exporter.ExportTypes.FRAGMENT_PDF_FILE, Exporter.ExportTypes.FRAGMENT_SINGLE_SD_FILE, FRAGMENT_MULTIPLE_SD_FILES:
-                if (this.getItemsListOfSelectedFragmentationByTabId(TabNames.FRAGMENTS) == null ||
-                        this.getItemsListOfSelectedFragmentationByTabId(TabNames.FRAGMENTS).isEmpty() ||
-                        ((GridTabForTableView) mainTabPane.getSelectionModel().getSelectedItem()).getFragmentationNameOutOfTitle() == null) {
-                    GuiUtil.guiMessageAlert(
-                            Alert.AlertType.INFORMATION,
-                            Message.get("Exporter.MessageAlert.NoDataAvailable.title"),
-                            Message.get("Exporter.MessageAlert.NoDataAvailable.header"),
-                            null
-                    );
-                    return;
-                }
-                break;
             case Exporter.ExportTypes.ITEM_CSV_FILE, Exporter.ExportTypes.ITEM_PDF_FILE:
-                if (this.getItemsListOfSelectedFragmentationByTabId(TabNames.ITEMIZATION) == null ||
-                        this.getItemsListOfSelectedFragmentationByTabId(TabNames.ITEMIZATION).isEmpty() ||
-                        this.moleculeDataModelList == null || this.moleculeDataModelList.isEmpty() ||
-                        ((GridTabForTableView) mainTabPane.getSelectionModel().getSelectedItem()).getFragmentationNameOutOfTitle() == null) {
+                if (this.moleculeDataModelList == null || this.moleculeDataModelList.isEmpty()) {
                     GuiUtil.guiMessageAlert(
                             Alert.AlertType.INFORMATION,
                             Message.get("Exporter.MessageAlert.NoDataAvailable.title"),
@@ -665,7 +719,7 @@ public class MainViewController {
         }
         //returns null if file chooser dialog was cancelled
         File tmpExportFile = tmpExporter.openFileChooserForExportFileOrDir(this.primaryStage, anExportType,
-                ((GridTabForTableView) this.mainTabPane.getSelectionModel().getSelectedItem()).getFragmentationNameOutOfTitle());
+                tmpFragmentationName);
         if (tmpExportFile == null) {
             return;
         }
@@ -673,7 +727,7 @@ public class MainViewController {
         if ((anExportType.equals(Exporter.ExportTypes.FRAGMENT_PDB_FILE)
                 || anExportType.equals(Exporter.ExportTypes.FRAGMENT_SINGLE_SD_FILE)
                 || anExportType.equals(Exporter.ExportTypes.FRAGMENT_MULTIPLE_SD_FILES))
-                && (!ChemUtil.checkMoleculeListForCoordinates(this.getItemsListOfSelectedFragmentationByTabId(TabNames.FRAGMENTS)))) {
+                && (!ChemUtil.checkMoleculeListForCoordinates(tmpFragmentsList))) {
             ButtonType tmpConfirmationResult = GuiUtil.guiYesNoCancelConfirmationAlert(
                     Message.get("Exporter.FragmentsTab.ConfirmationAlert.No3dInformationAvailable.title"),
                     Message.get("Exporter.FragmentsTab.ConfirmationAlert.No3dInformationAvailable.header"),
@@ -697,30 +751,30 @@ public class MainViewController {
                 return switch (anExportType) {
                     case Exporter.ExportTypes.FRAGMENT_CSV_FILE -> tmpExporter.exportCsvFile(
                             tmpExportFile,
-                            MainViewController.this.getItemsListOfSelectedFragmentationByTabId(TabNames.FRAGMENTS),
-                            ((GridTabForTableView) MainViewController.this.mainTabPane.getSelectionModel().getSelectedItem()).getFragmentationNameOutOfTitle(),
+                            tmpFragmentsList,
+                            tmpFragmentationName,
                             MainViewController.this.settingsContainer.getCsvExportSeparatorSettingCharacter(),
                             TabNames.FRAGMENTS
                     );
                     case Exporter.ExportTypes.FRAGMENT_PDB_FILE ->
                             tmpExporter.exportFragmentsAsChemicalFile(
                                     tmpExportFile,
-                                    MainViewController.this.getItemsListOfSelectedFragmentationByTabId(TabNames.FRAGMENTS),
+                                    tmpFragmentsList,
                                     ChemFileTypes.PDB,
                                     tmpGenerate2dAtomCoordinatesFinal
                             );
                     case Exporter.ExportTypes.FRAGMENT_PDF_FILE -> tmpExporter.exportPdfFile(
                             tmpExportFile,
-                            MainViewController.this.getItemsListOfSelectedFragmentationByTabId(TabNames.FRAGMENTS),
+                            tmpFragmentsList,
                             MainViewController.this.moleculeDataModelList,
-                            ((GridTabForTableView) MainViewController.this.mainTabPane.getSelectionModel().getSelectedItem()).getFragmentationNameOutOfTitle(),
+                            tmpFragmentationName,
                             MainViewController.this.importedFileName,
                             TabNames.FRAGMENTS
                     );
                     case Exporter.ExportTypes.FRAGMENT_SINGLE_SD_FILE ->
                             tmpExporter.exportFragmentsAsChemicalFile(
                                     tmpExportFile,
-                                    MainViewController.this.getItemsListOfSelectedFragmentationByTabId(TabNames.FRAGMENTS),
+                                    tmpFragmentsList,
                                     ChemFileTypes.SDF,
                                     tmpGenerate2dAtomCoordinatesFinal,
                                     true
@@ -728,7 +782,7 @@ public class MainViewController {
                     case Exporter.ExportTypes.FRAGMENT_MULTIPLE_SD_FILES ->
                             tmpExporter.exportFragmentsAsChemicalFile(
                                     tmpExportFile,
-                                    MainViewController.this.getItemsListOfSelectedFragmentationByTabId(TabNames.FRAGMENTS),
+                                    tmpFragmentsList,
                                     ChemFileTypes.SDF,
                                     tmpGenerate2dAtomCoordinatesFinal,
                                     false
@@ -736,15 +790,15 @@ public class MainViewController {
                     case Exporter.ExportTypes.ITEM_CSV_FILE -> tmpExporter.exportCsvFile(
                             tmpExportFile,
                             MainViewController.this.moleculeDataModelList,
-                            ((GridTabForTableView) MainViewController.this.mainTabPane.getSelectionModel().getSelectedItem()).getFragmentationNameOutOfTitle(),
+                            tmpFragmentationName,
                             MainViewController.this.settingsContainer.getCsvExportSeparatorSettingCharacter(),
                             TabNames.ITEMIZATION
                     );
                     case Exporter.ExportTypes.ITEM_PDF_FILE -> tmpExporter.exportPdfFile(
                             tmpExportFile,
-                            MainViewController.this.getItemsListOfSelectedFragmentationByTabId(TabNames.FRAGMENTS),
+                            tmpFragmentsList,
                             MainViewController.this.moleculeDataModelList,
-                            ((GridTabForTableView) MainViewController.this.mainTabPane.getSelectionModel().getSelectedItem()).getFragmentationNameOutOfTitle(),
+                            tmpFragmentationName,
                             MainViewController.this.importedFileName,
                             TabNames.ITEMIZATION
                     );
@@ -756,6 +810,7 @@ public class MainViewController {
             this.isExportRunningProperty.setValue(false);
             this.updateStatusBar(this.exporterThread, Message.get("Status.finished"));
             List<String> tmpFailedExportFragments = this.exportTask.getValue();
+            this.releaseExportTask(event.getSource());
             if (tmpFailedExportFragments == null) {
                 GuiUtil.guiMessageAlert(Alert.AlertType.WARNING,
                         Message.get("Exporter.FragmentsTab.ExportNotPossible.title"),
@@ -769,10 +824,11 @@ public class MainViewController {
                     tmpStringBuilder.append(tmpFragmentName).append("\n");
                 }
                 GuiUtil.guiExpandableAlert(
-                        Alert.AlertType.WARNING.toString(),
+                        Alert.AlertType.WARNING,
                         Message.get("Exporter.FragmentsTab.ExportNotPossible.title"),
                         Message.get("Exporter.FragmentsTab.ExportNotPossible.header"),
                         tmpFailedExportFragments.size() + " " + Message.get("Exporter.FragmentsTab.ExportNotPossible.label"),
+                        Message.get("Exporter.FragmentsTab.ExportNotPossible.listLabel"),
                         tmpStringBuilder.toString()
                 );
             }
@@ -781,17 +837,18 @@ public class MainViewController {
             this.isExportRunningProperty.setValue(false);
             MainViewController.LOGGER.log(Level.SEVERE, "Export canceled");
             this.updateStatusBar(this.exporterThread, Message.get("Status.canceled"));
+            this.releaseExportTask(event.getSource());
         });
         this.exportTask.setOnFailed(event -> {
             this.isExportRunningProperty.setValue(false);
             MainViewController.LOGGER.log(Level.WARNING, event.getSource().getException().toString(), event.getSource().getException());
             this.updateStatusBar(this.exporterThread, Message.get("Status.failed"));
+            this.releaseExportTask(event.getSource());
             GuiUtil.guiMessageAlert(
                     Alert.AlertType.WARNING,
                     Message.get("Exporter.FragmentsTab.ExportNotPossible.title"),
                     Message.get("Exporter.FragmentsTab.ExportNotPossible.header"),
                     null);
-
         });
         this.exporterThread = new Thread(this.exportTask);
         this.exporterThread.setName(ThreadType.EXPORT_THREAD.getThreadName());
@@ -828,13 +885,18 @@ public class MainViewController {
      * Opens HistogramView.
      */
     private void openHistogramView()  {
-        List<MoleculeDataModel> tmpMoleculesList = this.getItemsListOfSelectedFragmentationByTabId(TabNames.FRAGMENTS);
-        List<FragmentDataModel> tmpFragmentsList = new ArrayList<>(tmpMoleculesList.size());
-        for (MoleculeDataModel tmpMolecule : tmpMoleculesList) {
-            tmpFragmentsList.add((FragmentDataModel) tmpMolecule);
+        GridTabForTableView tmpSelectedTab = (GridTabForTableView) this.mainTabPane.getSelectionModel().getSelectedItem();
+        String tmpFragmentationName = tmpSelectedTab.getFragmentationNameOutOfTitle();
+        if (tmpFragmentationName == null || this.mapOfFragmentDataModelLists.get(tmpFragmentationName) == null) {
+            GuiUtil.guiMessageAlert(
+                    Alert.AlertType.INFORMATION,
+                    Message.get("Exporter.MessageAlert.NoDataAvailable.title"),
+                    Message.get("Exporter.MessageAlert.NoDataAvailable.header"),
+                    null
+            );
+            return;
         }
-        String tmpFragmentationName = ((GridTabForTableView) this.mainTabPane.getSelectionModel().getSelectedItem())
-                .getFragmentationNameOutOfTitle();
+        List<FragmentDataModel> tmpFragmentsList = new ArrayList<>(this.mapOfFragmentDataModelLists.get(tmpFragmentationName));
         this.viewToolsManager.openHistogramView(this.primaryStage, tmpFragmentsList, tmpFragmentationName);
     }
     //
@@ -1009,109 +1071,41 @@ public class MainViewController {
      * Opens molecules tab.
      */
     private void openMoleculesTab() {
-        this.moleculesDataTableView = new MoleculesDataTableView(this.configuration);
-        this.moleculesDataTableView.setItemsList(this.moleculeDataModelList);
-        GridTabForTableView tmpMoleculesTab = new GridTabForTableView(Message.get("MainTabPane.moleculesTab.title"), TabNames.MOLECULES.name(), this.moleculesDataTableView);
-        this.mainTabPane.getTabs().add(tmpMoleculesTab);
-        Pagination tmpPagination = this.createPaginationWithSuitablePageCount(this.moleculeDataModelList.size());
-        tmpPagination.setPageFactory(pageIndex -> this.moleculesDataTableView.createMoleculeTableViewPage(pageIndex, this.settingsContainer));
-        tmpMoleculesTab.addPaginationToGridPane(tmpPagination);
-        HBox tmpFragmentationButtonsHBox = new HBox();
-        tmpFragmentationButtonsHBox.setPadding(new Insets(GuiDefinitions.GUI_INSETS_VALUE, GuiDefinitions.GUI_INSETS_VALUE, GuiDefinitions.GUI_INSETS_VALUE, GuiDefinitions.GUI_INSETS_VALUE));
-        tmpFragmentationButtonsHBox.setSpacing(GuiDefinitions.GUI_SPACING_VALUE);
-        tmpFragmentationButtonsHBox.setAlignment(Pos.CENTER_LEFT);
-        ComboBox<String> tmpFragmentationAlgorithmComboBox = new ComboBox<>();
+        MoleculesDataTableView tmpMoleculesDataTableView = new MoleculesDataTableView(this.configuration);
+        List<String> tmpFragmenterDisplayNames = new ArrayList<>(this.fragmentationService.getFragmenters().length);
         for (IMoleculeFragmenter tmpFragmenter : this.fragmentationService.getFragmenters()) {
-            tmpFragmentationAlgorithmComboBox.getItems().add(tmpFragmenter.getFragmentationAlgorithmDisplayName());
+            tmpFragmenterDisplayNames.add(tmpFragmenter.getFragmentationAlgorithmDisplayName());
         }
-        tmpFragmentationAlgorithmComboBox.setVisibleRowCount(tmpFragmentationAlgorithmComboBox.getItems().size());
-        tmpFragmentationAlgorithmComboBox.setPrefWidth(GuiDefinitions.GUI_SETTING_COMBO_BOX_PREF_WIDTH_VALUE);
-        tmpFragmentationAlgorithmComboBox.setMinWidth(GuiDefinitions.GUI_SETTING_COMBO_BOX_PREF_WIDTH_VALUE);
-        tmpFragmentationAlgorithmComboBox.setMaxWidth(GuiDefinitions.GUI_SETTING_COMBO_BOX_PREF_WIDTH_VALUE);
-        tmpFragmentationAlgorithmComboBox.setPrefHeight(GuiDefinitions.GUI_BUTTON_HEIGHT_VALUE);
-        tmpFragmentationAlgorithmComboBox.setTooltip(GuiUtil.createTooltip(Message.get("MainTabPane.moleculesTab.fragmentationAlgorithmComboBox.tooltip")));
-        //bidirectional bindings use weak listeners, so the box of a discarded molecules tab does not stay registered
-        // at the fragmentation service
-        tmpFragmentationAlgorithmComboBox.valueProperty().bindBidirectional(this.fragmentationService.selectedFragmenterDisplayNameProperty());
-        //the binding only updates the display name property, the fragmenter itself must be set separately; a listener
-        // on the value is used instead of an action event handler because the latter is only called once the box
-        // has been rendered
-        tmpFragmentationAlgorithmComboBox.valueProperty().addListener((anObservable, anOldValue, aNewValue) -> {
-            if (!Objects.isNull(aNewValue)) {
-                this.fragmentationService.setSelectedFragmenter(aNewValue);
-            }
-        });
-        tmpFragmentationButtonsHBox.getChildren().add(tmpFragmentationAlgorithmComboBox);
-        this.fragmentationButton = GuiUtil.getButtonOfStandardSize(Message.get("MainTabPane.moleculesTab.fragmentButton.text"));
-        Tooltip tmpTooltip = GuiUtil.createTooltip("");
-        tmpTooltip.textProperty().bind(Bindings.format(Message.get("MainTabPane.moleculesTab.fragmentButton.tooltip"), this.fragmentationService.selectedFragmenterDisplayNameProperty()));
-        this.fragmentationButton.setTooltip(tmpTooltip);
+        MoleculesTabView tmpMoleculesTab = new MoleculesTabView(
+                tmpMoleculesDataTableView,
+                this.moleculeDataModelList,
+                this.settingsContainer.getRowsPerPageSetting(),
+                tmpFragmenterDisplayNames,
+                this.fragmentationService.selectedFragmenterDisplayNameProperty()
+        );
+        tmpMoleculesTab.getPagination().setPageFactory(
+                pageIndex -> tmpMoleculesDataTableView.createMoleculeTableViewPage(pageIndex, this.settingsContainer)
+        );
+        //the binding of the combo box only updates the display name property, the fragmenter itself must be set separately
+        tmpMoleculesTab.setOnFragmentationAlgorithmSelection(this.fragmentationService::setSelectedFragmenter);
+        tmpMoleculesTab.setOnFragmentation(this::startFragmentation);
+        tmpMoleculesTab.setOnCancelFragmentation(this::interruptFragmentation);
+        tmpMoleculesTab.setOnOverview(() -> this.openOverviewView(OverviewViewController.DataSources.MOLECULES_TAB));
+        this.fragmentationButton = tmpMoleculesTab.getFragmentationButton();
+        this.cancelFragmentationButton = tmpMoleculesTab.getCancelFragmentationButton();
         //a cancelled fragmentation may still be terminating when a new molecules tab is created, e.g. after an import
         this.fragmentationButton.setDisable(this.isFragmentationRunning);
-        //the algorithm must not be changed while a fragmentation is running, the box would name the wrong algorithm
-        tmpFragmentationAlgorithmComboBox.disableProperty().bind(this.fragmentationButton.disableProperty());
-        tmpFragmentationButtonsHBox.getChildren().add(this.fragmentationButton);
-        this.cancelFragmentationButton = GuiUtil.getButtonOfStandardSize(Message.get("MainTabPane.moleculesTab.cancelFragmentationButton.text"));
-        this.cancelFragmentationButton.setTooltip(GuiUtil.createTooltip(Message.get("MainTabPane.moleculesTab.cancelFragmentationButton.tooltip")));
-        this.cancelFragmentationButton.setVisible(false);
-        //the cancel button takes the place of the fragmentation button while a fragmentation is running, both next to
-        // each other would overlap with the pagination control at minimum window width
-        this.cancelFragmentationButton.managedProperty().bind(this.cancelFragmentationButton.visibleProperty());
-        this.fragmentationButton.visibleProperty().bind(this.cancelFragmentationButton.visibleProperty().not());
-        this.fragmentationButton.managedProperty().bind(this.fragmentationButton.visibleProperty());
-        tmpFragmentationButtonsHBox.getChildren().add(this.cancelFragmentationButton);
-        tmpMoleculesTab.addNodeToGridPane(tmpFragmentationButtonsHBox, 0, 1, 1, 1);
-        this.fragmentationButton.setOnAction(event -> this.startFragmentation());
-        this.cancelFragmentationButton.setOnAction(event -> this.interruptFragmentation());
-        HBox tmpViewButtonsHBox = new HBox();
-        tmpViewButtonsHBox.setPadding(new Insets(GuiDefinitions.GUI_INSETS_VALUE, GuiDefinitions.GUI_INSETS_VALUE, GuiDefinitions.GUI_INSETS_VALUE, GuiDefinitions.GUI_INSETS_VALUE));
-        tmpViewButtonsHBox.setSpacing(GuiDefinitions.GUI_SPACING_VALUE);
-        tmpViewButtonsHBox.setAlignment(Pos.CENTER_RIGHT);
-        tmpViewButtonsHBox.setMaxWidth(GuiDefinitions.GUI_GRIDPANE_FOR_NODE_ALIGNMENT_THIRD_COL_WIDTH);
-        Button tmpOpenOverviewViewButton = GuiUtil.getButtonOfStandardSize(Message.get("MainView.showOverviewViewButton.text"));
-        tmpOpenOverviewViewButton.setTooltip(GuiUtil.createTooltip(Message.get("MainView.showOverviewViewButton.tooltip")));
-        tmpViewButtonsHBox.getChildren().add(tmpOpenOverviewViewButton);
-        tmpMoleculesTab.addNodeToGridPane(tmpViewButtonsHBox, 2, 1, 1, 1);
-        tmpOpenOverviewViewButton.setOnAction(event -> this.openOverviewView(OverviewViewController.DataSources.MOLECULES_TAB));
-        this.moleculesDataTableView.addTableViewHeightListener(this.settingsContainer);
-        this.moleculesDataTableView.getCopyMenuItem().setOnAction(event -> GuiUtil.copySelectedTableViewCellsToClipboard(this.moleculesDataTableView));
-        this.moleculesDataTableView.setOnKeyPressed(event -> {
+        tmpMoleculesDataTableView.addTableViewHeightListener(this.settingsContainer);
+        tmpMoleculesDataTableView.getCopyMenuItem().setOnAction(
+                event -> GuiUtil.copySelectedTableViewCellsToClipboard(tmpMoleculesDataTableView)
+        );
+        tmpMoleculesDataTableView.setOnKeyPressed(event -> {
             if (GuiDefinitions.KEY_CODE_COPY.match(event)) {
-                GuiUtil.copySelectedTableViewCellsToClipboard(this.moleculesDataTableView);
+                GuiUtil.copySelectedTableViewCellsToClipboard(tmpMoleculesDataTableView);
             }
         });
-        int tmpRowsPerPage = this.settingsContainer.getRowsPerPageSetting();
-        this.moleculesDataTableView.setOnSort((EventHandler<SortEvent<TableView>>) event ->
-                GuiUtil.sortTableViewGlobally(event, tmpPagination, tmpRowsPerPage));
-        this.moleculesDataTableView.widthProperty().addListener((observable, oldValue, newValue) -> {
-            for(Object tmpObject : this.moleculesDataTableView.getItems()) {
-                ((MoleculeDataModel) tmpObject).setStructureImageWidth(this.moleculesDataTableView.getStructureColumn().getWidth());
-            }
-        });
-    }
-    //
-    /**
-     * Creates a new JavaFx pagination control that is configured with a suitable page count for the given number
-     * of molecules/fragments taking into account the rows per page setting. Also sets the MORTAR custom pagination skin
-     * as skin of the new pagination instance and configures its growth behavior. The page factory is *NOT* set.
-     *
-     * @param aListSize number of molecules/fragments to display
-     * @return configured pagination control instance
-     */
-    private Pagination createPaginationWithSuitablePageCount(int aListSize) {
-        int tmpRowsPerPage = this.settingsContainer.getRowsPerPageSetting();
-        int tmpPageCount = aListSize / tmpRowsPerPage;
-        if (aListSize % tmpRowsPerPage > 0) {
-            tmpPageCount++;
-        }
-        if (aListSize == 0) {
-            tmpPageCount = 1;
-        }
-        Pagination tmpPagination = new Pagination(tmpPageCount, 0);
-        tmpPagination.setSkin(new CustomPaginationSkin(tmpPagination));
-        VBox.setVgrow(tmpPagination, Priority.ALWAYS);
-        HBox.setHgrow(tmpPagination, Priority.ALWAYS);
-        return tmpPagination;
+        this.mainTabPane.getTabs().add(tmpMoleculesTab);
+        this.moleculesDataTableView = tmpMoleculesDataTableView;
     }
     //
     /**
@@ -1141,8 +1135,31 @@ public class MainViewController {
      * Cancels export task and interrupts the corresponding thread.
      */
     private void interruptExport() {
-        this.exportTask.cancel();
-        this.exporterThread.interrupt();
+        //local references because cancelling the task on the JavaFX application thread runs its onCancelled handler
+        // right away, which releases the task and thread fields
+        Task<List<String>> tmpExportTask = this.exportTask;
+        Thread tmpExporterThread = this.exporterThread;
+        if (tmpExportTask == null || tmpExporterThread == null) {
+            return;
+        }
+        tmpExportTask.cancel();
+        tmpExporterThread.interrupt();
+    }
+    //
+    /**
+     * Releases the references to the export task and the exporter thread after the given export task has finished
+     * (succeeded, cancelled, or failed), so the data the task holds, e.g. the list of exported fragments, can be
+     * garbage-collected right away. Does nothing if the given task is not the current export task anymore, i.e. a
+     * newer export has already been started.
+     *
+     * @param aFinishedExportTask the export task that has finished
+     */
+    private void releaseExportTask(Worker<?> aFinishedExportTask) {
+        if (this.exportTask != aFinishedExportTask) {
+            return;
+        }
+        this.exportTask = null;
+        this.exporterThread = null;
     }
     //
     /**
@@ -1239,7 +1256,7 @@ public class MainViewController {
                         this.addFragmentationResultTabs(this.fragmentationService.getCurrentFragmentationName());
                         this.updateStatusBar(this.fragmentationThread, Message.get("Status.finished"));
                         this.mainView.getMainMenuBar().getExportMenu().setDisable(false);
-                        this.mainView.getMainMenuBar().getHistogramViewerMenuItem().setDisable(false);
+                        this.mainView.getMainMenuBar().getHistogramViewerMenuItem().setDisable(tmpObservableFragments.isEmpty());
                         this.fragmentationButton.setDisable(false);
                         this.cancelFragmentationButton.setVisible(false);
                         this.isFragmentationRunning = false;
@@ -1316,61 +1333,28 @@ public class MainViewController {
      * Creates and returns a tab, which visualizes the resulting fragments of the fragmentation with given name.
      *
      * @param aFragmentationName String, unique name for fragmentation job
-     * @return Tab
+     * @return FragmentsTabView
      */
-    private Tab createFragmentsTab(String aFragmentationName){
+    private FragmentsTabView createFragmentsTab(String aFragmentationName) {
         FragmentsDataTableView tmpFragmentsDataTableView = new FragmentsDataTableView(this.configuration);
-        GridTabForTableView tmpFragmentsTab = new GridTabForTableView(Message.get("MainTabPane.fragmentsTab.title") + " - " + aFragmentationName, TabNames.FRAGMENTS.name(), tmpFragmentsDataTableView);
-        this.mainTabPane.getTabs().add(tmpFragmentsTab);
-        ObservableList<MoleculeDataModel> tmpList = FXCollections.observableArrayList(this.mapOfFragmentDataModelLists.get(aFragmentationName));
-        for (MoleculeDataModel tmpMoleculeDataModel : tmpList) {
-            tmpMoleculeDataModel.setStructureImageWidth(tmpFragmentsDataTableView.getStructureColumn().getWidth());
-        }
-        tmpFragmentsDataTableView.setItemsList(tmpList);
-        Pagination tmpPagination = this.createPaginationWithSuitablePageCount(tmpList.size());
-        tmpPagination.setPageFactory(pageIndex -> tmpFragmentsDataTableView.createFragmentsTableViewPage(pageIndex, this.settingsContainer));
-        tmpFragmentsTab.addPaginationToGridPane(tmpPagination);
-        Button tmpExportCsvButton = GuiUtil.getButtonOfStandardSize(Message.get("MainTabPane.fragments.buttonCSV.txt"));
-        tmpExportCsvButton.setTooltip(GuiUtil.createTooltip(Message.get("MainTabPane.fragments.buttonCSV.tooltip")));
-        Button tmpExportPdfButton = GuiUtil.getButtonOfStandardSize(Message.get("MainTabPane.fragments.buttonPDF.txt"));
-        tmpExportPdfButton.setTooltip(GuiUtil.createTooltip(Message.get("MainTabPane.fragments.buttonPDF.tooltip")));
-        Button tmpCancelExportButton = GuiUtil.getButtonOfStandardSize(Message.get("MainTabPane.fragments.buttonCancelExport.txt"));
-        tmpCancelExportButton.setTooltip(GuiUtil.createTooltip(Message.get("MainTabPane.fragments.buttonCancelExport.tooltip")));
-        tmpCancelExportButton.visibleProperty().bind(this.isExportRunningProperty);
-        HBox tmpExportButtonsHBox = new HBox();
-        tmpExportButtonsHBox.setPadding(new Insets(GuiDefinitions.GUI_INSETS_VALUE, GuiDefinitions.GUI_INSETS_VALUE, GuiDefinitions.GUI_INSETS_VALUE, GuiDefinitions.GUI_INSETS_VALUE));
-        tmpExportButtonsHBox.setSpacing(GuiDefinitions.GUI_SPACING_VALUE);
-        tmpExportButtonsHBox.setAlignment(Pos.CENTER_LEFT);
-        tmpExportButtonsHBox.getChildren().addAll(tmpExportCsvButton, tmpExportPdfButton, tmpCancelExportButton);
-        tmpFragmentsTab.addNodeToGridPane(tmpExportButtonsHBox, 0, 1, 1, 1);
-        tmpExportPdfButton.setOnAction(event -> this.exportFile(Exporter.ExportTypes.FRAGMENT_PDF_FILE));
-        tmpExportCsvButton.setOnAction(event -> this.exportFile(Exporter.ExportTypes.FRAGMENT_CSV_FILE));
-        tmpCancelExportButton.setOnAction(event -> this.interruptExport());
-        HBox tmpViewButtonsHBox = new HBox();
-        tmpViewButtonsHBox.setPadding(new Insets(GuiDefinitions.GUI_INSETS_VALUE, GuiDefinitions.GUI_INSETS_VALUE, GuiDefinitions.GUI_INSETS_VALUE, GuiDefinitions.GUI_INSETS_VALUE));
-        tmpViewButtonsHBox.setSpacing(GuiDefinitions.GUI_SPACING_VALUE);
-        tmpViewButtonsHBox.setAlignment(Pos.CENTER_RIGHT);
-        tmpViewButtonsHBox.setMaxWidth(GuiDefinitions.GUI_GRIDPANE_FOR_NODE_ALIGNMENT_THIRD_COL_WIDTH);
-        Button tmpOpenOverviewViewButton = GuiUtil.getButtonOfStandardSize(Message.get("MainView.showOverviewViewButton.text"));
-        tmpOpenOverviewViewButton.setTooltip(GuiUtil.createTooltip(Message.get("MainView.showOverviewViewButton.tooltip")));
-        Button tmpOpenHistogramViewButton = GuiUtil.getButtonOfStandardSize(Message.get("MainView.showHistogramViewButton.text"));
-        tmpOpenHistogramViewButton.setTooltip(GuiUtil.createTooltip(Message.get("MainView.showHistogramViewButton.tooltip")));
-        tmpViewButtonsHBox.getChildren().addAll(tmpOpenOverviewViewButton, tmpOpenHistogramViewButton);
-        tmpFragmentsTab.addNodeToGridPane(tmpViewButtonsHBox, 2, 1, 1, 1);
-        tmpOpenOverviewViewButton.setOnAction(event -> this.openOverviewView(OverviewViewController.DataSources.FRAGMENTS_TAB));
-        tmpOpenHistogramViewButton.setOnAction(event -> this.openHistogramView());
-        if (tmpList.isEmpty()) {
-            tmpOpenOverviewViewButton.setDisable(true);
-            tmpOpenHistogramViewButton.setDisable(true);
-        }
-        int tmpRowsPerPage = this.settingsContainer.getRowsPerPageSetting();
-        tmpFragmentsDataTableView.setOnSort((EventHandler<SortEvent<TableView>>) event -> GuiUtil.sortTableViewGlobally(event, tmpPagination, tmpRowsPerPage));
-        tmpFragmentsDataTableView.widthProperty().addListener((observable, oldValue, newValue) -> {
-            for (Object tmpObject : tmpFragmentsDataTableView.getItems()) {
-                ((MoleculeDataModel) tmpObject).setStructureImageWidth(tmpFragmentsDataTableView.getStructureColumn().getWidth());
-                ((FragmentDataModel) tmpObject).getFirstParentMolecule().setStructureImageWidth(tmpFragmentsDataTableView.getParentMolColumn().getWidth());
-            }
-        });
+        FragmentsTabView tmpFragmentsTab = new FragmentsTabView(
+                tmpFragmentsDataTableView,
+                aFragmentationName,
+                this.mapOfFragmentDataModelLists.get(aFragmentationName),
+                this.settingsContainer.getRowsPerPageSetting()
+        );
+        tmpFragmentsTab.setOnCloseRequest(this::handleTabCloseRequest);
+        tmpFragmentsTab.getCloseAllTabsItem().setOnAction(tmpEvent -> this.closeAllTabs());
+        tmpFragmentsTab.getCloseTabItem().setOnAction(tmpEvent -> this.closeTab(tmpFragmentsTab));
+        tmpFragmentsTab.getPagination().setPageFactory(
+                pageIndex -> tmpFragmentsDataTableView.createFragmentsTableViewPage(pageIndex, this.settingsContainer)
+        );
+        tmpFragmentsTab.setOnExportPdf(() -> this.exportFile(Exporter.ExportTypes.FRAGMENT_PDF_FILE));
+        tmpFragmentsTab.setOnExportCsv(() -> this.exportFile(Exporter.ExportTypes.FRAGMENT_CSV_FILE));
+        tmpFragmentsTab.setOnCancelExport(this::interruptExport);
+        tmpFragmentsTab.setOnOverview(() -> this.openOverviewView(OverviewViewController.DataSources.FRAGMENTS_TAB));
+        tmpFragmentsTab.setOnHistogram(this::openHistogramView);
+        tmpFragmentsTab.bindCancelButtonVisibility(this.isExportRunningProperty);
         tmpFragmentsDataTableView.addTableViewHeightListener(this.settingsContainer);
         tmpFragmentsDataTableView.getCopyMenuItem().setOnAction(event -> GuiUtil.copySelectedTableViewCellsToClipboard(tmpFragmentsDataTableView));
         tmpFragmentsDataTableView.getOverviewViewMenuItem().setOnAction(event -> this.openOverviewView(OverviewViewController.DataSources.PARENT_MOLECULES_SAMPLE));
@@ -1379,7 +1363,141 @@ public class MainViewController {
                 GuiUtil.copySelectedTableViewCellsToClipboard(tmpFragmentsDataTableView);
             }
         });
+        this.mainTabPane.getTabs().add(tmpFragmentsTab);
         return tmpFragmentsTab;
+    }
+    //
+    /**
+     * Checks whether an export or fragmentation is currently running and, if so, warns the user that tabs cannot be
+     * closed in the meantime.
+     *
+     * @return true if closing tabs is blocked by a running export or fragmentation, false otherwise
+     */
+    private boolean isTabClosingBlockedByRunningTask() {
+        if (!this.isExportRunningProperty.get() && !this.isFragmentationRunning) {
+            return false;
+        }
+        GuiUtil.guiMessageAlert(Alert.AlertType.WARNING,
+                Message.get("MainViewController.Warning.ClosingWhileTaskRunning.Title"),
+                Message.get("MainViewController.Warning.ClosingWhileTaskRunning.Header"),
+                Message.get("MainViewController.Warning.ClosingWhileTaskRunning.Content")
+        );
+        return true;
+    }
+    //
+    /**
+     * Checks whether fragmentation result tabs may be closed, i.e. that no export or fragmentation is running and that
+     * the user confirms the loss of data (if this warning is turned on). Removing the tabs and cleaning up their data
+     * is not done here, see {@link #cleanUpAfterTabRemoval(ListChangeListener.Change)}.
+     *
+     * @param aMessageKeyPrefix the prefix of the message keys of the data loss warning to show
+     * @return true if the tabs may be closed, false otherwise
+     */
+    private boolean isTabClosingAllowed(String aMessageKeyPrefix) {
+        return !this.isTabClosingBlockedByRunningTask() && this.isDataLossConfirmed(aMessageKeyPrefix);
+    }
+    //
+    /**
+     * Handles the close request of a fragmentation result tab, triggered by its close button. It only asks for
+     * confirmation and consumes the request if closing is not allowed; otherwise, JavaFX removes the tab and its data
+     * is cleaned up by the listener on the tab list.
+     *
+     * @param aCloseRequestEvent the close request event of the tab
+     */
+    private void handleTabCloseRequest(Event aCloseRequestEvent) {
+        if (!this.isTabClosingAllowed("MainViewController.Warning.CloseTab")) {
+            aCloseRequestEvent.consume();
+        }
+    }
+    //
+    /**
+     * Closes all fragmentation result tabs (everything except the molecules tab) after the user has confirmed it. Their
+     * data is cleaned up by the listener on the tab list.
+     */
+    private void closeAllTabs() {
+        if (this.isTabClosingAllowed("MainViewController.Warning.CloseAllTabs")) {
+            this.mainTabPane.getTabs().removeIf(Tab::isClosable);
+        }
+    }
+    //
+    /**
+     * Closes the given fragmentation result tab after the user has confirmed it, used by the "close" item of the tab's
+     * context menu. Its data is cleaned up by the listener on the tab list. Closing a tab via its close button is
+     * handled by JavaFX itself, see {@link #handleTabCloseRequest(Event)}.
+     *
+     * @param aTab the fragmentation result tab to close
+     * @throws NullPointerException if the given tab is null
+     */
+    private void closeTab(FragmentationResultTabView aTab) {
+        Objects.requireNonNull(aTab, "The tab which should be closed can not be null");
+        if (this.isTabClosingAllowed("MainViewController.Warning.CloseTab")) {
+            this.mainTabPane.getTabs().remove(aTab);
+        }
+    }
+    //
+    /**
+     * Listener method for changes of the tab list of the main tab pane. When fragmentation result tabs are removed,
+     * however this happens (close button, context menu, close all, or a new import), the data of each fragmentation
+     * that has no tab left is cleaned up, so it can be garbage-collected. Since the fragments are used in both the
+     * fragments tab and the items tab of a fragmentation, the data is only cleaned up when BOTH are closed. If no
+     * fragmentation result tab is left, the export menu and the histogram menu item are disabled.
+     *
+     * @param aChange the change of the tab list
+     */
+    private void cleanUpAfterTabRemoval(ListChangeListener.Change<? extends Tab> aChange) {
+        Set<String> tmpRemovedFragmentationNames = new HashSet<>();
+        while (aChange.next()) {
+            if (!aChange.wasRemoved()) {
+                continue;
+            }
+            for (Tab tmpRemovedTab : aChange.getRemoved()) {
+                if (tmpRemovedTab instanceof FragmentationResultTabView tmpResultTab) {
+                    tmpRemovedFragmentationNames.add(tmpResultTab.getFragmentationNameOutOfTitle());
+                }
+            }
+        }
+        if (tmpRemovedFragmentationNames.isEmpty()) {
+            return;
+        }
+        for (String tmpFragmentationName : tmpRemovedFragmentationNames) {
+            if (!this.hasFragmentationResultTab(tmpFragmentationName)) {
+                this.cleanupFragmentationData(tmpFragmentationName);
+            }
+        }
+        if (!this.hasFragmentationResultTab(null)) {
+            this.mainView.getMainMenuBar().getExportMenu().setDisable(true);
+            this.mainView.getMainMenuBar().getHistogramViewerMenuItem().setDisable(true);
+        }
+    }
+    //
+    /**
+     * Checks whether the main tab pane holds a fragmentation result tab of the fragmentation with the given name.
+     *
+     * @param aFragmentationName the name of the fragmentation; null to check for a result tab of any fragmentation
+     * @return true if such a tab is open, false otherwise
+     */
+    private boolean hasFragmentationResultTab(String aFragmentationName) {
+        for (Tab tmpTab : this.mainTabPane.getTabs()) {
+            if (tmpTab instanceof FragmentationResultTabView tmpResultTab
+                    && (aFragmentationName == null || aFragmentationName.equals(tmpResultTab.getFragmentationNameOutOfTitle()))) {
+                return true;
+            }
+        }
+        return false;
+    }
+    //
+    /**
+     * Performs a cleanup of the data of the fragmentation with the given name so the contents of the fragmentation
+     * result can be garbage-collected. This must only be done when no tab of this fragmentation is open anymore.
+     *
+     * @param aFragmentationName the name of the fragmentation whose data needs to be cleaned up
+     */
+    private void cleanupFragmentationData(String aFragmentationName) {
+        for (MoleculeDataModel tmpMoleculeDataModel : this.moleculeDataModelList) {
+            tmpMoleculeDataModel.clearFragmentsForFragmentation(aFragmentationName);
+        }
+        this.mapOfFragmentDataModelLists.remove(aFragmentationName);
+        this.fragmentationService.clearFragmentation(aFragmentationName);
     }
     //
     /**
@@ -1387,62 +1505,50 @@ public class MainViewController {
      * fragmentation with the given name.
      *
      * @param aFragmentationName String, unique name for the fragmentation job
-     * @return Tab
+     * @return the tab view of the items
      */
-    private Tab createItemsTab(String aFragmentationName){
-        ItemizationDataTableView tmpItemizationDataTableView = new ItemizationDataTableView(aFragmentationName, this.configuration);
-        tmpItemizationDataTableView.setItemsList(
-                //developers note: a modifiable list is needed for sorting, so don't let SonarCloud tell you that the Collectors are not needed here!
-                this.moleculeDataModelList.stream().filter(x -> x.hasMoleculeUndergoneSpecificFragmentation(aFragmentationName)).collect(Collectors.toList()));
-        GridTabForTableView tmpItemizationTab = new GridTabForTableView(Message.get("MainTabPane.itemizationTab.title") + " - " + aFragmentationName, TabNames.ITEMIZATION.name(), tmpItemizationDataTableView);
-        this.mainTabPane.getTabs().add(tmpItemizationTab);
-        Pagination tmpPagination = this.createPaginationWithSuitablePageCount(tmpItemizationDataTableView.getItemsList().size());
-        tmpPagination.setPageFactory(pageIndex -> tmpItemizationDataTableView.createItemizationTableViewPage(pageIndex, aFragmentationName, this.settingsContainer));
-        tmpItemizationTab.addPaginationToGridPane(tmpPagination);
-        Button tmpItemizationTabExportPDfButton = GuiUtil.getButtonOfStandardSize(Message.get("MainTabPane.itemizationTab.pdfButton.txt"));
-        tmpItemizationTabExportPDfButton.setTooltip(GuiUtil.createTooltip(Message.get("MainTabPane.itemizationTab.pdfButton.tooltip")));
-        Button tmpItemizationExportCsvButton = GuiUtil.getButtonOfStandardSize(Message.get("MainTabPane.itemizationTab.csvButton.txt"));
-        tmpItemizationExportCsvButton.setTooltip(GuiUtil.createTooltip(Message.get("MainTabPane.itemizationTab.csvButton.tooltip")));
-        Button tmpCancelExportButton = GuiUtil.getButtonOfStandardSize(Message.get("MainTabPane.fragments.buttonCancelExport.txt"));
-        tmpCancelExportButton.setTooltip(GuiUtil.createTooltip(Message.get("MainTabPane.fragments.buttonCancelExport.tooltip")));
-        tmpCancelExportButton.visibleProperty().bind(this.isExportRunningProperty);
-        tmpItemizationExportCsvButton.setOnAction(event -> this.exportFile(Exporter.ExportTypes.ITEM_CSV_FILE));
-        tmpItemizationTabExportPDfButton.setOnAction(event -> this.exportFile(Exporter.ExportTypes.ITEM_PDF_FILE));
-        tmpCancelExportButton.setOnAction(event -> this.interruptExport());
-        HBox tmpExportButtonsHBox = new HBox();
-        tmpExportButtonsHBox.setPadding(new Insets(GuiDefinitions.GUI_INSETS_VALUE, GuiDefinitions.GUI_INSETS_VALUE, GuiDefinitions.GUI_INSETS_VALUE, GuiDefinitions.GUI_INSETS_VALUE));
-        tmpExportButtonsHBox.setSpacing(GuiDefinitions.GUI_SPACING_VALUE);
-        tmpExportButtonsHBox.setAlignment(Pos.CENTER_LEFT);
-        tmpExportButtonsHBox.getChildren().addAll(tmpItemizationExportCsvButton, tmpItemizationTabExportPDfButton, tmpCancelExportButton);
-        tmpItemizationTab.addNodeToGridPane(tmpExportButtonsHBox, 0, 1, 1, 1);
-        HBox tmpViewButtonsHBox = new HBox();
-        tmpViewButtonsHBox.setPadding(new Insets(GuiDefinitions.GUI_INSETS_VALUE, GuiDefinitions.GUI_INSETS_VALUE, GuiDefinitions.GUI_INSETS_VALUE, GuiDefinitions.GUI_INSETS_VALUE));
-        tmpViewButtonsHBox.setSpacing(GuiDefinitions.GUI_SPACING_VALUE);
-        tmpViewButtonsHBox.setAlignment(Pos.CENTER_RIGHT);
-        tmpViewButtonsHBox.setMaxWidth(GuiDefinitions.GUI_GRIDPANE_FOR_NODE_ALIGNMENT_THIRD_COL_WIDTH);
-        Button tmpOpenHistogramViewButton = GuiUtil.getButtonOfStandardSize(Message.get("MainView.showHistogramViewButton.text"));
-        tmpOpenHistogramViewButton.setTooltip(GuiUtil.createTooltip(Message.get("MainView.showHistogramViewButton.tooltip")));
-        tmpViewButtonsHBox.getChildren().add(tmpOpenHistogramViewButton);
-        tmpItemizationTab.addNodeToGridPane(tmpViewButtonsHBox, 2, 1, 1, 1);
-        tmpOpenHistogramViewButton.setOnAction(event -> this.openHistogramView());
-        int tmpRowsPerPage = this.settingsContainer.getRowsPerPageSetting();
-        tmpItemizationDataTableView.setOnSort((EventHandler<SortEvent<TableView>>) event -> GuiUtil.sortTableViewGlobally(event, tmpPagination, tmpRowsPerPage));
-        tmpItemizationDataTableView.widthProperty().addListener((observable, oldValue, newValue) -> {
-            for (Object tmpObject : tmpItemizationDataTableView.getItems()) {
-                ((MoleculeDataModel) tmpObject).setStructureImageWidth(tmpItemizationDataTableView.getMoleculeStructureColumn().getWidth());
-            }
-        });
+    private ItemizationTabView createItemsTab(String aFragmentationName) {
+        ObservableList<MoleculeDataModel> tmpObservableItemsList = FXCollections.observableArrayList(
+                this.moleculeDataModelList.stream()
+                .filter(x -> x.hasMoleculeUndergoneSpecificFragmentation(aFragmentationName))
+                .collect(Collectors.toList()));
+        ItemizationDataTableView tmpItemizationDataTableView =
+                new ItemizationDataTableView(aFragmentationName, this.configuration);
+        ItemizationTabView tmpItemizationTab = new ItemizationTabView(
+                tmpItemizationDataTableView,
+                aFragmentationName,
+                tmpObservableItemsList,
+                this.mapOfFragmentDataModelLists.get(aFragmentationName).size(),
+                this.settingsContainer.getRowsPerPageSetting()
+        );
+        tmpItemizationTab.getPagination().setPageFactory(
+                pageIndex -> tmpItemizationDataTableView.createItemizationTableViewPage(
+                        pageIndex,
+                        aFragmentationName,
+                        this.settingsContainer
+                )
+        );
+        tmpItemizationTab.setOnCloseRequest(this::handleTabCloseRequest);
+        tmpItemizationTab.setOnExportCsv(() -> this.exportFile(Exporter.ExportTypes.ITEM_CSV_FILE));
+        tmpItemizationTab.setOnExportPdf(() -> this.exportFile(Exporter.ExportTypes.ITEM_PDF_FILE));
+        tmpItemizationTab.setOnCancelExport(this::interruptExport);
+        tmpItemizationTab.setOnOpenHistogramView(this::openHistogramView);
+        tmpItemizationTab.getCloseAllTabsItem().setOnAction(tmpEvent -> this.closeAllTabs());
+        tmpItemizationTab.getCloseTabItem().setOnAction(tmpEvent -> this.closeTab(tmpItemizationTab));
+        tmpItemizationTab.bindCancelButtonVisibility(this.isExportRunningProperty);
         tmpItemizationDataTableView.addTableViewHeightListener(this.settingsContainer);
-        tmpItemizationDataTableView.getCopyMenuItem().setOnAction(event -> GuiUtil.copySelectedTableViewCellsToClipboard(tmpItemizationDataTableView));
-        tmpItemizationDataTableView.getOverviewViewMenuItem().setOnAction(event -> this.openOverviewView(OverviewViewController.DataSources.ITEM_WITH_FRAGMENTS_SAMPLE));
+        tmpItemizationDataTableView.getCopyMenuItem().setOnAction(
+                event -> GuiUtil.copySelectedTableViewCellsToClipboard(tmpItemizationDataTableView)
+        );
+        tmpItemizationDataTableView.getOverviewViewMenuItem().setOnAction(
+                event -> this.openOverviewView(OverviewViewController.DataSources.ITEM_WITH_FRAGMENTS_SAMPLE)
+        );
         tmpItemizationDataTableView.setOnKeyPressed(event -> {
             if (GuiDefinitions.KEY_CODE_COPY.match(event)) {
                 GuiUtil.copySelectedTableViewCellsToClipboard(tmpItemizationDataTableView);
             }
         });
-        if (this.mapOfFragmentDataModelLists.get(aFragmentationName).isEmpty()) {
-            tmpOpenHistogramViewButton.setDisable(true);
-        }
+        this.mainTabPane.getTabs().add(tmpItemizationTab);
         return tmpItemizationTab;
     }
     //
