@@ -58,6 +58,7 @@ import javafx.beans.Observable;
 import javafx.beans.property.BooleanProperty;
 import javafx.beans.property.SimpleBooleanProperty;
 import javafx.collections.FXCollections;
+import javafx.collections.ListChangeListener;
 import javafx.collections.ObservableList;
 import javafx.concurrent.Task;
 import javafx.concurrent.Worker;
@@ -82,6 +83,7 @@ import javafx.stage.WindowEvent;
 import java.io.File;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Objects;
 import java.util.Set;
@@ -374,6 +376,8 @@ public class MainViewController {
                 keyEvent.consume();
             }
         });
+        //cleans up the data of closed fragmentation result tabs, however they were removed
+        this.mainTabPane.getTabs().addListener((ListChangeListener<Tab>) this::cleanUpAfterTabRemoval);
         this.mainTabPane.getSelectionModel().selectedItemProperty().addListener(
                 (tmpObservable, tmpOldTab, tmpNewTab) -> {
                     if (tmpNewTab instanceof GridTabForTableView tmpGridTabView) {
@@ -1339,9 +1343,9 @@ public class MainViewController {
                 this.mapOfFragmentDataModelLists.get(aFragmentationName),
                 this.settingsContainer.getRowsPerPageSetting()
         );
-        tmpFragmentsTab.setOnCloseRequest(tmpEvent -> this.closeTab(tmpEvent, tmpFragmentsTab));
-        tmpFragmentsTab.getCloseAllTabsItem().setOnAction(this::closeAllTabs);
-        tmpFragmentsTab.getCloseTabItem().setOnAction(tmpEvent -> this.closeTab(tmpEvent, tmpFragmentsTab));
+        tmpFragmentsTab.setOnCloseRequest(this::handleTabCloseRequest);
+        tmpFragmentsTab.getCloseAllTabsItem().setOnAction(tmpEvent -> this.closeAllTabs());
+        tmpFragmentsTab.getCloseTabItem().setOnAction(tmpEvent -> this.closeTab(tmpFragmentsTab));
         tmpFragmentsTab.getPagination().setPageFactory(
                 pageIndex -> tmpFragmentsDataTableView.createFragmentsTableViewPage(pageIndex, this.settingsContainer)
         );
@@ -1382,105 +1386,118 @@ public class MainViewController {
     }
     //
     /**
-     * Closes all fragmentation result tabs (everything except the molecules tab) and cleans up their data.
+     * Checks whether fragmentation result tabs may be closed, i.e. that no export or fragmentation is running and that
+     * the user confirms the loss of data (if this warning is turned on). Removing the tabs and cleaning up their data
+     * is not done here, see {@link #cleanUpAfterTabRemoval(ListChangeListener.Change)}.
      *
-     * @param aClosingEvent the triggered closing event
+     * @param aMessageKeyPrefix the prefix of the message keys of the data loss warning to show
+     * @return true if the tabs may be closed, false otherwise
      */
-    private void closeAllTabs(Event aClosingEvent) {
-        if (this.isTabClosingBlockedByRunningTask()) {
-            aClosingEvent.consume();
-            return;
-        }
-        if (!this.isDataLossConfirmed("MainViewController.Warning.CloseAllTabs")) {
-            aClosingEvent.consume();
-            return;
-        }
-        for (int i = this.mainTabPane.getTabs().size() - 1; i >= 0; i--) {
-            Tab tmpTab = this.mainTabPane.getTabs().get(i);
-            // it is assumed here that MORTAR does NOT have any other
-            // types of tabs that could be closed besides the GridTableView
-            // as the itemization tab and fragmentation tab are both constructed
-            // as GridTableViews
-            if (tmpTab.isClosable() && tmpTab instanceof GridTabForTableView tmpGridTab) {
-                if (this.isGridTabDataCleanable(tmpGridTab)) {
-                    this.cleanupGridTabData(tmpGridTab);
-                }
-                this.mainTabPane.getTabs().remove(i);
-            }
-        }
-        // disable the buttons for fragmentation results (here namely the export and histogram buttons).
-        // because all fragmentation results were closed
-        this.mainView.getMainMenuBar().getExportMenu().setDisable(true);
-        this.mainView.getMainMenuBar().getHistogramViewerMenuItem().setDisable(true);
+    private boolean isTabClosingAllowed(String aMessageKeyPrefix) {
+        return !this.isTabClosingBlockedByRunningTask() && this.isDataLossConfirmed(aMessageKeyPrefix);
     }
     //
     /**
-     * Closes the given fragmentation result tab and cleans up the referenced data if possible.
+     * Handles the close request of a fragmentation result tab, triggered by its close button. It only asks for
+     * confirmation and consumes the request if closing is not allowed; otherwise, JavaFX removes the tab and its data
+     * is cleaned up by the listener on the tab list.
      *
-     * @param aClosingEvent the closing event
-     * @param aGridTableView the fragmentation result tab to remove
-     * @throws NullPointerException if the given {@link GridTabForTableView} is null.
+     * @param aCloseRequestEvent the close request event of the tab
      */
-    private void closeTab(Event aClosingEvent, GridTabForTableView aGridTableView) {
-        Objects.requireNonNull(aGridTableView, "The tab which should be closed can not be null");
-        if (this.isTabClosingBlockedByRunningTask()) {
-            aClosingEvent.consume();
+    private void handleTabCloseRequest(Event aCloseRequestEvent) {
+        if (!this.isTabClosingAllowed("MainViewController.Warning.CloseTab")) {
+            aCloseRequestEvent.consume();
+        }
+    }
+    //
+    /**
+     * Closes all fragmentation result tabs (everything except the molecules tab) after the user has confirmed it. Their
+     * data is cleaned up by the listener on the tab list.
+     */
+    private void closeAllTabs() {
+        if (this.isTabClosingAllowed("MainViewController.Warning.CloseAllTabs")) {
+            this.mainTabPane.getTabs().removeIf(Tab::isClosable);
+        }
+    }
+    //
+    /**
+     * Closes the given fragmentation result tab after the user has confirmed it, used by the "close" item of the tab's
+     * context menu. Its data is cleaned up by the listener on the tab list. Closing a tab via its close button is
+     * handled by JavaFX itself, see {@link #handleTabCloseRequest(Event)}.
+     *
+     * @param aTab the fragmentation result tab to close
+     * @throws NullPointerException if the given tab is null
+     */
+    private void closeTab(FragmentationResultTabView aTab) {
+        Objects.requireNonNull(aTab, "The tab which should be closed can not be null");
+        if (this.isTabClosingAllowed("MainViewController.Warning.CloseTab")) {
+            this.mainTabPane.getTabs().remove(aTab);
+        }
+    }
+    //
+    /**
+     * Listener method for changes of the tab list of the main tab pane. When fragmentation result tabs are removed,
+     * however this happens (close button, context menu, close all, or a new import), the data of each fragmentation
+     * that has no tab left is cleaned up, so it can be garbage-collected. Since the fragments are used in both the
+     * fragments tab and the items tab of a fragmentation, the data is only cleaned up when BOTH are closed. If no
+     * fragmentation result tab is left, the export menu and the histogram menu item are disabled.
+     *
+     * @param aChange the change of the tab list
+     */
+    private void cleanUpAfterTabRemoval(ListChangeListener.Change<? extends Tab> aChange) {
+        Set<String> tmpRemovedFragmentationNames = new HashSet<>();
+        while (aChange.next()) {
+            if (!aChange.wasRemoved()) {
+                continue;
+            }
+            for (Tab tmpRemovedTab : aChange.getRemoved()) {
+                if (tmpRemovedTab instanceof FragmentationResultTabView tmpResultTab) {
+                    tmpRemovedFragmentationNames.add(tmpResultTab.getFragmentationNameOutOfTitle());
+                }
+            }
+        }
+        if (tmpRemovedFragmentationNames.isEmpty()) {
             return;
         }
-        if (!this.isDataLossConfirmed("MainViewController.Warning.CloseTab")) {
-            aClosingEvent.consume();
-            return;
+        for (String tmpFragmentationName : tmpRemovedFragmentationNames) {
+            if (!this.hasFragmentationResultTab(tmpFragmentationName)) {
+                this.cleanupFragmentationData(tmpFragmentationName);
+            }
         }
-        this.mainTabPane.getTabs().remove(aGridTableView);
-        if (this.isGridTabDataCleanable(aGridTableView)) {
-            this.cleanupGridTabData(aGridTableView);
-        }
-        // Check if all fragmentation tabs were closed to disable the buttons for
-        // fragmentation results (here namely the export and histogram buttons)
-        if (this.mainTabPane.getTabs().size() <= 1) {
+        if (!this.hasFragmentationResultTab(null)) {
             this.mainView.getMainMenuBar().getExportMenu().setDisable(true);
             this.mainView.getMainMenuBar().getHistogramViewerMenuItem().setDisable(true);
         }
     }
     //
     /**
-     * Check if there is no other fragmentation result tab with the same fragmentation name.
-     * Because the fragments are used in the itemization tab as well as in the fragments tab
-     * it is necessary to check if BOTH are closed to be able to clean up the underlying data.
+     * Checks whether the main tab pane holds a fragmentation result tab of the fragmentation with the given name.
      *
-     * @param aGridTab the fragmentation result tab to check if its data can be cleaned up
-     * @return true if the data can be cleaned up, false otherwise (also if the fragmentation name is null)
+     * @param aFragmentationName the name of the fragmentation; null to check for a result tab of any fragmentation
+     * @return true if such a tab is open, false otherwise
      */
-    private boolean isGridTabDataCleanable(GridTabForTableView aGridTab) {
-        String tmpFragmentationName = aGridTab.getFragmentationNameOutOfTitle();
-        if (tmpFragmentationName == null) {
-            return false;
-        }
+    private boolean hasFragmentationResultTab(String aFragmentationName) {
         for (Tab tmpTab : this.mainTabPane.getTabs()) {
-            if (!(tmpTab instanceof GridTabForTableView tmpGridTableTab) || tmpTab == aGridTab) {
-                continue;
-            }
-            if (tmpFragmentationName.equals(tmpGridTableTab.getFragmentationNameOutOfTitle())) {
-                return false;
+            if (tmpTab instanceof FragmentationResultTabView tmpResultTab
+                    && (aFragmentationName == null || aFragmentationName.equals(tmpResultTab.getFragmentationNameOutOfTitle()))) {
+                return true;
             }
         }
-        return true;
+        return false;
     }
     //
     /**
-     * Perform cleanup of the data of the given GridTabForTableView so the contents of a fragmentation result
-     * can be garbage-collected. Please check if the data of a tab can be cleaned up by calling
-     * {@code isGridTabDataCleanable} before cleaning this function.
+     * Performs a cleanup of the data of the fragmentation with the given name so the contents of the fragmentation
+     * result can be garbage-collected. This must only be done when no tab of this fragmentation is open anymore.
      *
-     * @param aGridTab the GridTabForTableView whose data needs to be cleaned up.
+     * @param aFragmentationName the name of the fragmentation whose data needs to be cleaned up
      */
-    private void cleanupGridTabData(GridTabForTableView aGridTab) {
-        String tmpFragmentationName = aGridTab.getFragmentationNameOutOfTitle();
+    private void cleanupFragmentationData(String aFragmentationName) {
         for (MoleculeDataModel tmpMoleculeDataModel : this.moleculeDataModelList) {
-            tmpMoleculeDataModel.clearFragmentsForFragmentation(tmpFragmentationName);
+            tmpMoleculeDataModel.clearFragmentsForFragmentation(aFragmentationName);
         }
-        this.mapOfFragmentDataModelLists.remove(tmpFragmentationName);
-        this.fragmentationService.clearFragmentation(tmpFragmentationName);
+        this.mapOfFragmentDataModelLists.remove(aFragmentationName);
+        this.fragmentationService.clearFragmentation(aFragmentationName);
     }
     //
     /**
@@ -1511,13 +1528,13 @@ public class MainViewController {
                         this.settingsContainer
                 )
         );
-        tmpItemizationTab.setOnCloseRequest(tmpEvent -> this.closeTab(tmpEvent, tmpItemizationTab));
+        tmpItemizationTab.setOnCloseRequest(this::handleTabCloseRequest);
         tmpItemizationTab.setOnExportCsv(() -> this.exportFile(Exporter.ExportTypes.ITEM_CSV_FILE));
         tmpItemizationTab.setOnExportPdf(() -> this.exportFile(Exporter.ExportTypes.ITEM_PDF_FILE));
         tmpItemizationTab.setOnCancelExport(this::interruptExport);
         tmpItemizationTab.setOnOpenHistogramView(this::openHistogramView);
-        tmpItemizationTab.getCloseAllTabsItem().setOnAction(this::closeAllTabs);
-        tmpItemizationTab.getCloseTabItem().setOnAction(tmpEvent -> this.closeTab(tmpEvent, tmpItemizationTab));
+        tmpItemizationTab.getCloseAllTabsItem().setOnAction(tmpEvent -> this.closeAllTabs());
+        tmpItemizationTab.getCloseTabItem().setOnAction(tmpEvent -> this.closeTab(tmpItemizationTab));
         tmpItemizationTab.bindCancelButtonVisibility(this.isExportRunningProperty);
         tmpItemizationDataTableView.addTableViewHeightListener(this.settingsContainer);
         tmpItemizationDataTableView.getCopyMenuItem().setOnAction(
