@@ -481,6 +481,7 @@ public class GuiUtil {
     /**
      * Method that creates an Integer filter to prevent the entry of unwanted
      * characters such as Strings or special characters and also 0 for first entry if specified.
+     * If zero is not allowed, no text starting with 0 is accepted, since e.g. "00" would also be parsed to 0.
      *
      * @param anIsZeroIncluded true if zero should be allowed as value (text: "0")
      * @return GUI input filter for positive integer values
@@ -488,7 +489,7 @@ public class GuiUtil {
     public static UnaryOperator<TextFormatter.Change> getPositiveIntegerFilter(boolean anIsZeroIncluded) {
         return c -> {
             String tmpText = c.getControlNewText();
-            if (tmpText.equals("0") && !anIsZeroIncluded) {
+            if (tmpText.startsWith("0") && !anIsZeroIncluded) {
                 return null;
             }
             if (GuiUtil.getPositiveIntegerInclZeroPattern().matcher(tmpText).matches()) {
