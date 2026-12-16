@@ -150,19 +150,23 @@ public class GuiUtil {
     //
     //<editor-fold desc="private static methods" defaultstate="collapsed">
     /**
-     * Creates an alert of the given type with the given title and header text, a dialog pane that is sized to fit its
-     * content, and the application icon. The content of the alert is not set, this is left to the calling method.
-     * The alert is not shown yet; call {@link Alert#showAndWait()} or {@link Alert#show()} to display it.
+     * Creates an alert of the given type with the given title and header text, a dialog pane of the standard alert
+     * width whose height fits its content, and the application icon. The fixed width makes all alerts look
+     * consistent, header and content text are wrapped at it. The content of the alert is not set, this is left to the
+     * calling method. The alert is not shown yet; call {@link Alert#showAndWait()} or {@link Alert#show()} to display
+     * it.
      *
      * @param anAlertType the type of the alert that determines its default styling and buttons
      * @param aTitle the text displayed in the title bar of the alert window
      * @param aHeaderText the header text displayed above the content area of the alert
      * @return the created alert
+     * @see GuiDefinitions#GUI_ALERT_WIDTH
      */
     private static Alert createAlert(Alert.AlertType anAlertType, String aTitle, String aHeaderText) {
         Alert tmpAlert = new Alert(anAlertType);
         tmpAlert.setTitle(aTitle);
         tmpAlert.setHeaderText(aHeaderText);
+        tmpAlert.getDialogPane().setPrefWidth(GuiDefinitions.GUI_ALERT_WIDTH);
         tmpAlert.getDialogPane().setMinHeight(Region.USE_PREF_SIZE);
         tmpAlert.getDialogPane().setMinWidth(Region.USE_PREF_SIZE);
         Stage tmpAlertStage = (Stage) tmpAlert.getDialogPane().getScene().getWindow();
@@ -343,7 +347,9 @@ public class GuiUtil {
     }
     //
     /**
-     * Creates and shows an alert of the given type, which contains the given text in an expandable pane.
+     * Creates and shows an alert of the given type, which contains the given text in an expandable pane. The alert is
+     * wider than the other alerts so that long lines in the expandable pane stay readable; expanding it only
+     * increases its height.
      *
      * @param anAlertType Type of the alert, e.g. warning or error
      * @param aTitle Title of the alert
@@ -362,6 +368,7 @@ public class GuiUtil {
     ) {
         try {
             Alert tmpAlert = GuiUtil.createAlert(anAlertType, aTitle, aHeaderText);
+            tmpAlert.getDialogPane().setPrefWidth(GuiDefinitions.GUI_EXPANDABLE_ALERT_WIDTH);
             tmpAlert.setContentText(aContentText);
             Label tmpLabel = new Label(aLabelText);
             TextArea tmpExpandableTextArea = new TextArea(anExpandableString);
