@@ -923,6 +923,12 @@ public class HistogramViewController implements IViewToolController {
                     return;
                 }
             }
+            //a number below 1 is invalid; the input filter of the text field should prevent it, but if it occurs anyway, it
+            // is reset to default like an empty text field
+            if (this.displayedFragmentsNumberSetting.get() < 1) {
+                this.displayedFragmentsNumberSetting.set(HistogramViewController.DEFAULT_NUMBER_OF_DISPLAYED_FRAGMENTS);
+                this.histogramView.getDisplayedFragmentsNumberTextField().setText(String.valueOf(this.getNumberOfFragmentsToDisplay()));
+            }
             HistogramViewController.BarWidthOption tmpBarWidthSettingEnumValue = this.getBarWidthOptionEnumConstantFromDisplayName(
                     this.histogramView.getBarWidthsComboBox().getValue());
             this.barWidthSetting.set(tmpBarWidthSettingEnumValue);
