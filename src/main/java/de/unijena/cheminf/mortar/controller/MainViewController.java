@@ -820,10 +820,11 @@ public class MainViewController {
                     tmpStringBuilder.append(tmpFragmentName).append("\n");
                 }
                 GuiUtil.guiExpandableAlert(
-                        Alert.AlertType.WARNING.toString(),
+                        Alert.AlertType.WARNING,
                         Message.get("Exporter.FragmentsTab.ExportNotPossible.title"),
                         Message.get("Exporter.FragmentsTab.ExportNotPossible.header"),
                         tmpFailedExportFragments.size() + " " + Message.get("Exporter.FragmentsTab.ExportNotPossible.label"),
+                        Message.get("Exporter.FragmentsTab.ExportNotPossible.listLabel"),
                         tmpStringBuilder.toString()
                 );
             }

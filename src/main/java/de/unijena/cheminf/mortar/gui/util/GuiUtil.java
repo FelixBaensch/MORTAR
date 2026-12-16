@@ -339,8 +339,29 @@ public class GuiUtil {
             String aLabelText,
             String anExpandableString
     ) {
+        GuiUtil.guiExpandableAlert(Alert.AlertType.ERROR, aTitle, aHeaderText, aContentText, aLabelText, anExpandableString);
+    }
+    //
+    /**
+     * Creates and shows an alert of the given type, which contains the given text in an expandable pane.
+     *
+     * @param anAlertType Type of the alert, e.g. warning or error
+     * @param aTitle Title of the alert
+     * @param aHeaderText Header of the alert
+     * @param aContentText Text that the alert contains
+     * @param aLabelText Text to show above expandable area
+     * @param anExpandableString Text to show in expandable area
+     */
+    public static void guiExpandableAlert(
+            Alert.AlertType anAlertType,
+            String aTitle,
+            String aHeaderText,
+            String aContentText,
+            String aLabelText,
+            String anExpandableString
+    ) {
         try {
-            Alert tmpAlert = GuiUtil.createAlert(Alert.AlertType.ERROR, aTitle, aHeaderText);
+            Alert tmpAlert = GuiUtil.createAlert(anAlertType, aTitle, aHeaderText);
             tmpAlert.setContentText(aContentText);
             Label tmpLabel = new Label(aLabelText);
             TextArea tmpExpandableTextArea = new TextArea(anExpandableString);
