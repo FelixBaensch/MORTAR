@@ -59,6 +59,7 @@ import javafx.beans.property.SimpleBooleanProperty;
 import javafx.collections.FXCollections;
 import javafx.collections.ObservableList;
 import javafx.concurrent.Task;
+import javafx.concurrent.Worker;
 import javafx.event.Event;
 import javafx.event.EventType;
 import javafx.scene.Scene;
@@ -175,11 +176,11 @@ public class MainViewController {
      */
     private String importedFileName;
     /**
-     * Thread for molecule exports, so GUI thread is always responsive.
+     * Thread for molecule exports, so GUI thread is always responsive. Null if no export is running.
      */
     private Thread exporterThread;
     /**
-     * Task for molecule file export.
+     * Task for molecule file export. Null if no export is running.
      */
     private Task<List<String>> exportTask;
     /**
@@ -799,6 +800,7 @@ public class MainViewController {
             this.isExportRunningProperty.setValue(false);
             this.updateStatusBar(this.exporterThread, Message.get("Status.finished"));
             List<String> tmpFailedExportFragments = this.exportTask.getValue();
+            this.releaseExportTask(event.getSource());
             if (tmpFailedExportFragments == null) {
                 GuiUtil.guiMessageAlert(Alert.AlertType.WARNING,
                         Message.get("Exporter.FragmentsTab.ExportNotPossible.title"),
@@ -824,17 +826,18 @@ public class MainViewController {
             this.isExportRunningProperty.setValue(false);
             MainViewController.LOGGER.log(Level.SEVERE, "Export canceled");
             this.updateStatusBar(this.exporterThread, Message.get("Status.canceled"));
+            this.releaseExportTask(event.getSource());
         });
         this.exportTask.setOnFailed(event -> {
             this.isExportRunningProperty.setValue(false);
             MainViewController.LOGGER.log(Level.WARNING, event.getSource().getException().toString(), event.getSource().getException());
             this.updateStatusBar(this.exporterThread, Message.get("Status.failed"));
+            this.releaseExportTask(event.getSource());
             GuiUtil.guiMessageAlert(
                     Alert.AlertType.WARNING,
                     Message.get("Exporter.FragmentsTab.ExportNotPossible.title"),
                     Message.get("Exporter.FragmentsTab.ExportNotPossible.header"),
                     null);
-
         });
         this.exporterThread = new Thread(this.exportTask);
         this.exporterThread.setName(ThreadType.EXPORT_THREAD.getThreadName());
@@ -1121,8 +1124,31 @@ public class MainViewController {
      * Cancels export task and interrupts the corresponding thread.
      */
     private void interruptExport() {
-        this.exportTask.cancel();
-        this.exporterThread.interrupt();
+        //local references because cancelling the task on the JavaFX application thread runs its onCancelled handler
+        // right away, which releases the task and thread fields
+        Task<List<String>> tmpExportTask = this.exportTask;
+        Thread tmpExporterThread = this.exporterThread;
+        if (tmpExportTask == null || tmpExporterThread == null) {
+            return;
+        }
+        tmpExportTask.cancel();
+        tmpExporterThread.interrupt();
+    }
+    //
+    /**
+     * Releases the references to the export task and the exporter thread after the given export task has finished
+     * (succeeded, cancelled, or failed), so the data the task holds, e.g. the list of exported fragments, can be
+     * garbage-collected right away. Does nothing if the given task is not the current export task anymore, i.e. a
+     * newer export has already been started.
+     *
+     * @param aFinishedExportTask the export task that has finished
+     */
+    private void releaseExportTask(Worker<?> aFinishedExportTask) {
+        if (this.exportTask != aFinishedExportTask) {
+            return;
+        }
+        this.exportTask = null;
+        this.exporterThread = null;
     }
     //
     /**
@@ -1448,10 +1474,6 @@ public class MainViewController {
         }
         this.mapOfFragmentDataModelLists.remove(tmpFragmentationName);
         this.fragmentationService.clearFragmentation(tmpFragmentationName);
-        //the last export task keeps a reference to the list of exported fragments; it is not running because closing
-        // tabs is blocked while an export is running
-        this.exportTask = null;
-        this.exporterThread = null;
     }
     //
     /**
