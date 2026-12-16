@@ -680,8 +680,7 @@ public class MainViewController {
             return;
         }
         List<FragmentDataModel> tmpFragmentsList = new ArrayList<>(this.mapOfFragmentDataModelLists.get(tmpFragmentationName));
-        //the items CSV export also lists the molecules that yielded no fragments, all other exports need fragments
-        if (tmpFragmentsList.isEmpty() && anExportType != Exporter.ExportTypes.ITEM_CSV_FILE) {
+        if (tmpFragmentsList.isEmpty()) {
             GuiUtil.guiMessageAlert(
                     Alert.AlertType.INFORMATION,
                     Message.get("Exporter.MessageAlert.NoDataAvailable.title"),
