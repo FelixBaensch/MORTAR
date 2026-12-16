@@ -273,6 +273,25 @@ public class MoleculesTabView extends GridTabForTableView {
     public Button getCancelFragmentationButton() {
         return this.cancelFragmentationButton;
     }
+    /**
+     * Retrieves the combo box to select the fragmentation algorithm.
+     *
+     * <p>Its value is bound bidirectionally to the display name of the selected fragmentation algorithm and it is
+     * disabled whenever the fragmentation button is disabled.
+     *
+     * @return the fragmentation algorithm {@link ComboBox}; never null
+     */
+    public ComboBox<String> getFragmentationAlgorithmComboBox() {
+        return this.fragmentationAlgorithmComboBox;
+    }
+    /**
+     * Retrieves the button that opens an overview window displaying the molecules of this tab.
+     *
+     * @return the overview {@link Button}; never null
+     */
+    public Button getOverviewButton() {
+        return this.overviewButton;
+    }
     //</editor-fold>
     //
     //<editor-fold desc="public callback setters">

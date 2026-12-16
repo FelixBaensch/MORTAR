@@ -164,6 +164,32 @@ public abstract class FragmentationResultTabView extends GridTabForTableView {
         return this.closeAllTabsItem;
     }
     /**
+     * Retrieves the button that initiates CSV export of the fragmentation results.
+     *
+     * @return the CSV export {@link Button}; never null
+     */
+    public Button getExportCsvButton() {
+        return this.exportCsvButton;
+    }
+    /**
+     * Retrieves the button that initiates PDF export of the fragmentation results.
+     *
+     * @return the PDF export {@link Button}; never null
+     */
+    public Button getExportPdfButton() {
+        return this.exportPdfButton;
+    }
+    /**
+     * Retrieves the button that cancels an ongoing export operation.
+     *
+     * <p>This button is initially hidden and becomes visible only when an export operation is in progress.
+     *
+     * @return the cancel export {@link Button}; never null
+     */
+    public Button getCancelExportButton() {
+        return this.cancelExportButton;
+    }
+    /**
      * Sets the callback function to be executed when the CSV export button is pressed.
      *
      * @param aCallback the callback to execute on CSV export button action

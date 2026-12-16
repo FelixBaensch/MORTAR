@@ -127,6 +127,19 @@ public class ItemizationTabView extends FragmentationResultTabView {
     }
     //</editor-fold>
     //
+    //<editor-fold desc="public getters">
+    /**
+     * Retrieves the button that opens a histogram window displaying fragment data distribution.
+     *
+     * <p>This button is disabled if the fragmentation produced no fragments.
+     *
+     * @return the histogram view {@link Button}; never null
+     */
+    public Button getOpenHistogramViewButton() {
+        return this.openHistogramViewButton;
+    }
+    //</editor-fold>
+    //
     //<editor-fold desc="public callback setters">
     /**
      * Sets the callback function to be executed when the histogram view button is pressed.

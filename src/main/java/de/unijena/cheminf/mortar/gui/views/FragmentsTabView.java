@@ -131,6 +131,29 @@ public class FragmentsTabView extends FragmentationResultTabView {
     }
     //</editor-fold>
     //
+    //<editor-fold desc="public getters">
+    /**
+     * Retrieves the button that opens an overview window displaying all fragments in this tab.
+     *
+     * <p>This button is disabled if the fragment list is empty at the time of tab creation.
+     *
+     * @return the overview {@link Button}; never null
+     */
+    public Button getOverviewButton() {
+        return this.overviewButton;
+    }
+    /**
+     * Retrieves the button that opens a histogram window displaying fragment data distribution.
+     *
+     * <p>This button is disabled if the fragment list is empty at the time of tab creation.
+     *
+     * @return the histogram {@link Button}; never null
+     */
+    public Button getHistogramButton() {
+        return this.histogramButton;
+    }
+    //</editor-fold>
+    //
     //<editor-fold desc="public callback setters">
     /**
      * Sets the callback function to be executed when the overview button is pressed.
