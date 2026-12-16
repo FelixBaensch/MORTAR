@@ -71,8 +71,8 @@ public class FragmentsTabView extends FragmentationResultTabView {
      * <p>This constructor initializes the tab with the provided fragments data table, sets up pagination
      * based on the rows per page setting, and creates control buttons for exporting and visualizing the
      * fragmentation results. The tab title will include the fragmentation name for identification. A context menu
-     * is added for tab management (close this tab, close all fragmentation result tabs). The overview and histogram
-     * buttons are disabled if the fragment list is empty.
+     * is added for tab management (close this tab, close all fragmentation result tabs). The export, overview, and
+     * histogram buttons are disabled if the fragment list is empty.
      *
      * <p>Structure image widths in the provided fragments are configured to match the structure column width.
      *
@@ -97,7 +97,8 @@ public class FragmentsTabView extends FragmentationResultTabView {
                 anObservableFragmentsList.size(),
                 aRowsPerPageSetting,
                 Message.get("MainTabPane.fragments.buttonCSV.tooltip"),
-                Message.get("MainTabPane.fragments.buttonPDF.tooltip")
+                Message.get("MainTabPane.fragments.buttonPDF.tooltip"),
+                !anObservableFragmentsList.isEmpty()
         );
         for (MoleculeDataModel tmpMoleculeDataModel : anObservableFragmentsList) {
             tmpMoleculeDataModel.setStructureImageWidth(aFragmentsDataTableView.getStructureColumn().getWidth());
@@ -107,7 +108,7 @@ public class FragmentsTabView extends FragmentationResultTabView {
         this.overviewButton.setTooltip(GuiUtil.createTooltip(Message.get("MainView.showOverviewViewButton.tooltip")));
         this.histogramButton = GuiUtil.getButtonOfStandardSize(Message.get("MainView.showHistogramViewButton.text"));
         this.histogramButton.setTooltip(GuiUtil.createTooltip(Message.get("MainView.showHistogramViewButton.tooltip")));
-        if (anObservableFragmentsList.isEmpty()) {
+        if (!this.hasFragments()) {
             this.overviewButton.setDisable(true);
             this.histogramButton.setDisable(true);
         }

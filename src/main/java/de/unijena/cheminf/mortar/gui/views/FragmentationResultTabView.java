@@ -83,12 +83,18 @@ public abstract class FragmentationResultTabView extends GridTabForTableView {
      * The context menu item to close all fragmentation result tabs.
      */
     private final MenuItem closeAllTabsItem;
+
+    /**
+     * Whether the fragmentation displayed in this tab produced any fragments.
+     */
+    private final boolean hasFragments;
     //</editor-fold>
     //
     //<editor-fold desc="constructor">
     /**
      * Creates a closeable fragmentation result tab with a pagination for the given table view, the export buttons, and
-     * the context menu for closing tabs.
+     * the context menu for closing tabs. The export buttons are disabled if the fragmentation produced no fragments,
+     * since there is nothing to export then.
      *
      * @param aTitle the title of the tab, it has to contain the fragmentation name
      * @param anIdString the id of the tab, i.e. the name of the respective {@link de.unijena.cheminf.mortar.controller.TabNames}
@@ -97,6 +103,7 @@ public abstract class FragmentationResultTabView extends GridTabForTableView {
      * @param aRowsPerPageSetting the number of rows to display per page; must be greater than 0
      * @param aCsvButtonTooltipText the tooltip text of the CSV export button
      * @param aPdfButtonTooltipText the tooltip text of the PDF export button
+     * @param aHasFragments whether the displayed fragmentation produced any fragments
      */
     protected FragmentationResultTabView(
             String aTitle,
@@ -105,10 +112,12 @@ public abstract class FragmentationResultTabView extends GridTabForTableView {
             int anItemsCount,
             int aRowsPerPageSetting,
             String aCsvButtonTooltipText,
-            String aPdfButtonTooltipText
+            String aPdfButtonTooltipText,
+            boolean aHasFragments
     ) {
         super(aTitle, anIdString, aTableView);
         this.setClosable(true);
+        this.hasFragments = aHasFragments;
         this.closeTabItem = new MenuItem(Message.get("MainView.tabMenuBar.closeTab.text"));
         this.closeAllTabsItem = new MenuItem(Message.get("MainView.tabMenuBar.closeAll.text"));
         this.setContextMenu(new ContextMenu(this.closeTabItem, this.closeAllTabsItem));
@@ -120,6 +129,10 @@ public abstract class FragmentationResultTabView extends GridTabForTableView {
         this.exportPdfButton.setTooltip(GuiUtil.createTooltip(aPdfButtonTooltipText));
         this.cancelExportButton = GuiUtil.getButtonOfStandardSize(Message.get("MainTabPane.fragments.buttonCancelExport.txt"));
         this.cancelExportButton.setTooltip(GuiUtil.createTooltip(Message.get("MainTabPane.fragments.buttonCancelExport.tooltip")));
+        if (!this.hasFragments) {
+            this.exportCsvButton.setDisable(true);
+            this.exportPdfButton.setDisable(true);
+        }
         this.addNodeToGridPane(
                 GuiUtil.createLeftAlignedButtonBox(
                         new Button[]{
@@ -164,7 +177,18 @@ public abstract class FragmentationResultTabView extends GridTabForTableView {
         return this.closeAllTabsItem;
     }
     /**
+     * Returns whether the fragmentation displayed in this tab produced any fragments. If not, the export, overview,
+     * and histogram functions are disabled for this tab.
+     *
+     * @return true if the fragmentation produced at least one fragment, false otherwise
+     */
+    public boolean hasFragments() {
+        return this.hasFragments;
+    }
+    /**
      * Retrieves the button that initiates CSV export of the fragmentation results.
+     *
+     * <p>This button is disabled if the fragmentation produced no fragments.
      *
      * @return the CSV export {@link Button}; never null
      */
@@ -173,6 +197,8 @@ public abstract class FragmentationResultTabView extends GridTabForTableView {
     }
     /**
      * Retrieves the button that initiates PDF export of the fragmentation results.
+     *
+     * <p>This button is disabled if the fragmentation produced no fragments.
      *
      * @return the PDF export {@link Button}; never null
      */

@@ -29,6 +29,7 @@ import de.unijena.cheminf.mortar.configuration.IConfiguration;
 import de.unijena.cheminf.mortar.gui.controls.GridTabForTableView;
 import de.unijena.cheminf.mortar.gui.util.GuiDefinitions;
 import de.unijena.cheminf.mortar.gui.util.GuiUtil;
+import de.unijena.cheminf.mortar.gui.views.FragmentationResultTabView;
 import de.unijena.cheminf.mortar.gui.views.FragmentsDataTableView;
 import de.unijena.cheminf.mortar.gui.views.FragmentsTabView;
 import de.unijena.cheminf.mortar.gui.views.IDataTableView;
@@ -381,13 +382,14 @@ public class MainViewController {
                                 this.mainView.getMainMenuBar().getFragmentsExportMenu().setDisable(true);
                                 this.mainView.getMainMenuBar().getItemsExportMenu().setDisable(true);
                             }
-                            case FragmentsTabView ignored -> {
-                                this.mainView.getMainMenuBar().getFragmentsExportMenu().setDisable(false);
+                            //a fragmentation without fragments has nothing to export
+                            case FragmentsTabView tmpFragmentsTab -> {
+                                this.mainView.getMainMenuBar().getFragmentsExportMenu().setDisable(!tmpFragmentsTab.hasFragments());
                                 this.mainView.getMainMenuBar().getItemsExportMenu().setDisable(true);
                             }
-                            case ItemizationTabView ignored -> {
+                            case ItemizationTabView tmpItemizationTab -> {
                                 this.mainView.getMainMenuBar().getFragmentsExportMenu().setDisable(true);
-                                this.mainView.getMainMenuBar().getItemsExportMenu().setDisable(false);
+                                this.mainView.getMainMenuBar().getItemsExportMenu().setDisable(!tmpItemizationTab.hasFragments());
                             }
                             default -> throw new IllegalStateException("Unexpected value: " + tmpGridTabView);
                         }
@@ -398,8 +400,13 @@ public class MainViewController {
             if (newValue == null) {
                 return;
             }
-            this.mainView.getMainMenuBar().getHistogramViewerMenuItem().setDisable(newValue.getId().equals(TabNames.MOLECULES.toString()));
-            this.mainView.getMainMenuBar().getOverviewViewMenuItem().setDisable(newValue.getId().equals(TabNames.ITEMIZATION.toString()));
+            //the histogram needs fragments, so it is disabled for the molecules tab and fragmentations without fragments
+            boolean tmpHasFragments = newValue instanceof FragmentationResultTabView tmpResultTab && tmpResultTab.hasFragments();
+            this.mainView.getMainMenuBar().getHistogramViewerMenuItem().setDisable(!tmpHasFragments);
+            this.mainView.getMainMenuBar().getOverviewViewMenuItem().setDisable(
+                    newValue.getId().equals(TabNames.ITEMIZATION.toString())
+                            || (newValue.getId().equals(TabNames.FRAGMENTS.toString()) && !tmpHasFragments)
+            );
         }));
         this.mainView.getMainCenterPane().setOnDragOver(aDragEvent -> {
             if (aDragEvent.getGestureSource() != this.mainView.getMainCenterPane() && aDragEvent.getDragboard().hasFiles()){
@@ -1244,7 +1251,7 @@ public class MainViewController {
                         this.addFragmentationResultTabs(this.fragmentationService.getCurrentFragmentationName());
                         this.updateStatusBar(this.fragmentationThread, Message.get("Status.finished"));
                         this.mainView.getMainMenuBar().getExportMenu().setDisable(false);
-                        this.mainView.getMainMenuBar().getHistogramViewerMenuItem().setDisable(false);
+                        this.mainView.getMainMenuBar().getHistogramViewerMenuItem().setDisable(tmpObservableFragments.isEmpty());
                         this.fragmentationButton.setDisable(false);
                         this.cancelFragmentationButton.setVisible(false);
                         this.isFragmentationRunning = false;

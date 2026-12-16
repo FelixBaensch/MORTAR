@@ -63,8 +63,8 @@ public class ItemizationTabView extends FragmentationResultTabView {
      * <p>This constructor initializes the tab with the provided itemization data table, sets up pagination
      * based on the rows per page setting, and creates control buttons for exporting and visualizing the
      * itemization results. The tab title will include the fragmentation name for identification. A context menu
-     * is added for tab management (close this tab, close all fragmentation result tabs). The histogram button is
-     * disabled if the fragmentation produced no fragments.
+     * is added for tab management (close this tab, close all fragmentation result tabs). The export and histogram
+     * buttons are disabled if the fragmentation produced no fragments.
      *
      * <p>Structure image widths in the provided items are configured to match the molecule structure column width.
      *
@@ -74,8 +74,8 @@ public class ItemizationTabView extends FragmentationResultTabView {
      *                           must not be null or empty
      * @param anObservableItemsList an observable list of itemization data models (MoleculeDataModel instances)
      *                             to be displayed; must not be null
-     * @param aNumberOfFragments the number of distinct fragments the fragmentation produced, the histogram button is
-     *                           disabled if it is 0
+     * @param aNumberOfFragments the number of distinct fragments the fragmentation produced, the export and histogram
+     *                           buttons are disabled if it is 0
      * @param aRowsPerPageSetting the number of rows to display per page for pagination; must be greater than 0
      */
     public ItemizationTabView(
@@ -92,7 +92,8 @@ public class ItemizationTabView extends FragmentationResultTabView {
                 anObservableItemsList.size(),
                 aRowsPerPageSetting,
                 Message.get("MainTabPane.itemizationTab.csvButton.tooltip"),
-                Message.get("MainTabPane.itemizationTab.pdfButton.tooltip")
+                Message.get("MainTabPane.itemizationTab.pdfButton.tooltip"),
+                aNumberOfFragments > 0
         );
         for (MoleculeDataModel tmpModel : anObservableItemsList) {
             tmpModel.setStructureImageWidth(anItemizationDataTableView.getMoleculeStructureColumn().getWidth());
@@ -104,7 +105,7 @@ public class ItemizationTabView extends FragmentationResultTabView {
         this.openHistogramViewButton.setTooltip(
                 GuiUtil.createTooltip(Message.get("MainView.showHistogramViewButton.tooltip"))
         );
-        if (aNumberOfFragments == 0) {
+        if (!this.hasFragments()) {
             this.openHistogramViewButton.setDisable(true);
         }
         this.addNodeToGridPane(
