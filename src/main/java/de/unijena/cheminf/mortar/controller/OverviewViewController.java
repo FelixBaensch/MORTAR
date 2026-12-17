@@ -57,13 +57,10 @@ import javafx.scene.control.Label;
 import javafx.scene.control.MenuButton;
 import javafx.scene.control.MenuItem;
 import javafx.scene.control.Pagination;
-import javafx.scene.control.SeparatorMenuItem;
 import javafx.scene.control.Tooltip;
 import javafx.scene.image.Image;
 import javafx.scene.image.ImageView;
 import javafx.scene.image.WritableImage;
-import javafx.scene.input.Clipboard;
-import javafx.scene.input.ClipboardContent;
 import javafx.scene.input.KeyCode;
 import javafx.scene.input.KeyEvent;
 import javafx.scene.input.MouseButton;
@@ -164,26 +161,6 @@ public class OverviewViewController implements IViewToolController {
      * Default value for rows of structure images per overview view page.
      */
     public static final int OVERVIEW_VIEW_STRUCTURE_GRID_PANE_ROWS_PER_PAGE_DEFAULT = 5;
-    /**
-     * Minimum value for the width of the enlarged structure view.
-     */
-    public static final double ENLARGED_STRUCTURE_VIEW_MIN_WIDTH_VALUE = 250.0;
-    /**
-     * Minimum value for the height of the enlarged structure view.
-     */
-    public static final double ENLARGED_STRUCTURE_VIEW_MIN_HEIGHT_VALUE = 200.0;
-    /**
-     * Initial width of the enlarged structure view's scene.
-     */
-    public static final double ENLARGED_STRUCTURE_VIEW_SCENE_INITIAL_WIDTH = 500.0;
-    /**
-     * Initial height of the enlarged structure view's scene.
-     */
-    public static final double ENLARGED_STRUCTURE_VIEW_SCENE_INITIAL_HEIGHT = 400.0;
-    /**
-     * Ratio of width and height of the enlarged structure view's structure image to the one of its parent stack pane.
-     */
-    public static final double ENLARGED_STRUCTURE_VIEW_IMAGE_TO_STACK_PANE_SIZE_RATIO = 0.9;
     //</editor-fold>
     //
     //<editor-fold desc="private static final class constants" defaultstate="collapsed">
@@ -503,7 +480,7 @@ public class OverviewViewController implements IViewToolController {
         this.overviewView.addBottomLeftHBoxToMainGridPane();
         this.overviewView.addBottomRightHBoxToMainGridPane();
         //
-        this.structureContextMenu = this.generateContextMenuWithListeners(false);
+        this.structureContextMenu = new ContextMenu();
         //
         this.addListeners();
         //
@@ -589,7 +566,7 @@ public class OverviewViewController implements IViewToolController {
                             this.scheduledFuture = this.scheduledThreadPoolExecutor.schedule(
                                     //Platform runLater enables this method call in a separate thread
                                     () -> Platform.runLater(() ->
-                                            this.showEnlargedStructureView(
+                                            GuiUtil.showEnlargedStructureView(
                                                     this.moleculeDataModelList.get(this.cachedIndexOfStructureInMoleculeDataModelList),
                                                     this.overviewViewStage
                                             )
@@ -629,8 +606,13 @@ public class OverviewViewController implements IViewToolController {
                 // event's source; equivalent to the structure's grid pane cell being selected
                 this.cachedIndexOfStructureInMoleculeDataModelList
                         = this.getIndexOfStructureInMoleculeDataModelList(aContextMenuRequest);
-                this.structureContextMenu.show((Node) aContextMenuRequest.getTarget(), aContextMenuRequest.getScreenX(),
-                        aContextMenuRequest.getScreenY());
+                if (this.cachedIndexOfStructureInMoleculeDataModelList < 0
+                        || this.cachedIndexOfStructureInMoleculeDataModelList >= this.moleculeDataModelList.size()) {
+                    return;
+                }
+                MoleculeDataModel tmpMolecule = this.moleculeDataModelList.get(this.cachedIndexOfStructureInMoleculeDataModelList);
+                this.structureContextMenu.getItems().setAll(this.createStructureContextMenuItems(tmpMolecule));
+                GuiUtil.showContextMenu(this.structureContextMenu, (Node) aContextMenuRequest.getTarget(), aContextMenuRequest);
             }
         });
         //
@@ -1450,136 +1432,30 @@ public class OverviewViewController implements IViewToolController {
     }
     //
     /**
-     * Generates and returns a context menu with listeners for view components. The context menu can be generated
-     * without the option of opening an enlarged structure view. The actions are dependent on the currently cached
-     * MoleculeDataModel instance.
+     * Creates the context menu items for the given structure: the harmonised structure context menu items and, only if
+     * the option is available for the current data source, the item for showing the structure in the main view.
      *
-     * @param aForEnlargedStructureView Boolean value for whether the context menu gets generated for the use in the
-     *                                  enlarged structure view
-     * @return ContextMenu for view components
+     * @param aMoleculeDataModel the structure the context menu was requested for
+     * @return list of the context menu items
      */
-    private ContextMenu generateContextMenuWithListeners(boolean aForEnlargedStructureView) {
-        //context menu
-        ContextMenu tmpContextMenu = new ContextMenu();
-        //copyImageMenuItem
-        MenuItem tmpCopyImageMenuItem = new MenuItem(Message.get("OverviewView.contextMenu.copyImageMenuItem"));
-        //copySmilesMenuItem
-        MenuItem tmpCopySmilesMenuItem = new MenuItem(Message.get("OverviewView.contextMenu.copySmilesMenuItem"));
-        //copyNameMenuItem
-        MenuItem tmpCopyNameMenuItem = new MenuItem(Message.get("OverviewView.contextMenu.copyNameMenuItem"));
-        try {
-            String tmpCopyIconURL = this.getClass().getClassLoader().getResource(
-                    this.configuration.getProperty("mortar.imagesFolder")
-                            + this.configuration.getProperty("mortar.icon.copy.name")).toExternalForm();
-            tmpCopyImageMenuItem.setGraphic(new ImageView(new Image(tmpCopyIconURL)));
-            tmpCopySmilesMenuItem.setGraphic(new ImageView(new Image(tmpCopyIconURL)));
-            tmpCopyNameMenuItem.setGraphic(new ImageView(new Image(tmpCopyIconURL)));
-        } catch (NullPointerException anException) {
-            OverviewViewController.LOGGER.log(Level.WARNING, "Copy icon could not be imported.");
-        }
-        //adding Listeners to MenuItems
-        //copyImageMenuItem listener
-        tmpCopyImageMenuItem.setOnAction((ActionEvent anActionEvent) -> {
-            if (this.cachedIndexOfStructureInMoleculeDataModelList >= 0) {
-                try {
-                    //note: making the background transparent leads to problems on Windows, where the background then appears black
-                    Image tmpStructureImage = DepictionUtil.depictImage(
-                            this.moleculeDataModelList.get(this.cachedIndexOfStructureInMoleculeDataModelList).getAtomContainer(),
-                            1.0,
-                            GuiDefinitions.GUI_COPY_IMAGE_IMAGE_WIDTH,
-                            GuiDefinitions.GUI_COPY_IMAGE_IMAGE_HEIGHT,
-                            true,
-                            true);
-                    ClipboardContent tmpContent = new ClipboardContent();
-                    tmpContent.putImage(tmpStructureImage);
-                    Clipboard.getSystemClipboard().setContent(tmpContent);
-                } catch (CDKException aCDKException) {
-                    //should not happen since an initial depiction is needed to make the context menu accessible to the user
-                    OverviewViewController.LOGGER.log(Level.SEVERE, aCDKException.toString(), aCDKException);
-                    GuiUtil.guiExceptionAlert(
-                            Message.get("Error.ExceptionAlert.Title"),
-                            Message.get("Error.ExceptionAlert.Header"),
-                            aCDKException.toString(),
-                            aCDKException
-                    );
-                }
-            }
-        });
-        //copySmilesMenuItem listener
-        tmpCopySmilesMenuItem.setOnAction((ActionEvent anActionEvent) -> {
-            if (this.cachedIndexOfStructureInMoleculeDataModelList >= 0) {
-                String tmpSmilesString;
-                if (this.moleculeDataModelList.get(this.cachedIndexOfStructureInMoleculeDataModelList) != null) {
-                    tmpSmilesString = this.moleculeDataModelList.get(this.cachedIndexOfStructureInMoleculeDataModelList).getUniqueSmiles();
-                } else {
-                    tmpSmilesString = "";
-                }
-                ClipboardContent tmpContent = new ClipboardContent();
-                tmpContent.putString(tmpSmilesString);
-                Clipboard.getSystemClipboard().setContent(tmpContent);
-            }
-        });
-        //copyNameMenuItem listener
-        tmpCopyNameMenuItem.setOnAction((ActionEvent anActionEvent) -> {
-            if (this.cachedIndexOfStructureInMoleculeDataModelList >= 0) {
-                String tmpNameString;
-                if (this.moleculeDataModelList.get(this.cachedIndexOfStructureInMoleculeDataModelList) != null) {
-                    tmpNameString = this.moleculeDataModelList.get(this.cachedIndexOfStructureInMoleculeDataModelList).getName();
-                } else {
-                    tmpNameString = "";
-                }
-                ClipboardContent tmpContent = new ClipboardContent();
-                tmpContent.putString(tmpNameString);
-                Clipboard.getSystemClipboard().setContent(tmpContent);
-            }
-        });
-        //add view-independent MenuItems
-        tmpContextMenu.getItems().addAll(
-                tmpCopyImageMenuItem,
-                tmpCopySmilesMenuItem,
-                tmpCopyNameMenuItem
-        );
-        //add MenuItems that are only needed for overview view items
-        if (!aForEnlargedStructureView) {
-            //enlargedStructureViewMenuItem
-            MenuItem tmpEnlargedStructureViewMenuItem = new MenuItem(Message.get("OverviewView.contextMenu.enlargedStructureViewMenuItem"));
-            tmpEnlargedStructureViewMenuItem.setOnAction((ActionEvent anActionEvent) -> {
-                if (this.cachedIndexOfStructureInMoleculeDataModelList >= 0) {
-                    Platform.runLater(() ->
-                            this.showEnlargedStructureView(
-                                    this.moleculeDataModelList.get(this.cachedIndexOfStructureInMoleculeDataModelList),
-                                    this.overviewViewStage
-                            )
-                    );
-                }
-            });
-            //showInMainView
+    private List<MenuItem> createStructureContextMenuItems(MoleculeDataModel aMoleculeDataModel) {
+        List<MenuItem> tmpMenuItems = new ArrayList<>(GuiUtil.createStructureMenuItems(aMoleculeDataModel, this.overviewViewStage));
+        if (this.withShowInMainViewOption) {
             MenuItem tmpShowInMainViewMenuItem = new MenuItem();
             switch (this.dataSource) {
                 case MOLECULES_TAB -> tmpShowInMainViewMenuItem.setText(Message
                         .get("OverviewView.contextMenu.showInMainViewMenuItem.molecules"));
                 case FRAGMENTS_TAB -> tmpShowInMainViewMenuItem.setText(Message
                         .get("OverviewView.contextMenu.showInMainViewMenuItem.fragments"));
-                default -> tmpShowInMainViewMenuItem.setText(Message
-                        .get("OverviewView.contextMenu.showInMainViewMenuItem.default"));
             }
-            if (this.withShowInMainViewOption) {
-                tmpShowInMainViewMenuItem.setOnAction((ActionEvent anActionEvent) -> {
-                    //the MoleculeDataModelList-index of the structure has already been cached
-                    this.returnToStructureEventOccurred = true;
-                    this.closeOverviewViewEvent();
-                });
-            } else {
-                tmpShowInMainViewMenuItem.setDisable(true);
-            }
-            //add view-dependent MenuItems
-            tmpContextMenu.getItems().addAll(
-                    new SeparatorMenuItem(),
-                    tmpEnlargedStructureViewMenuItem,
-                    tmpShowInMainViewMenuItem
-            );
+            tmpShowInMainViewMenuItem.setOnAction((ActionEvent anActionEvent) -> {
+                //the MoleculeDataModelList-index of the structure has already been cached
+                this.returnToStructureEventOccurred = true;
+                this.closeOverviewViewEvent();
+            });
+            tmpMenuItems.add(tmpShowInMainViewMenuItem);
         }
-        return tmpContextMenu;
+        return tmpMenuItems;
     }
     //
     /**
@@ -1670,99 +1546,5 @@ public class OverviewViewController implements IViewToolController {
         return tmpMaxRowsPerPage;
     }
     //
-    /**
-     * Opens and shows the enlarged structure view. The view shows an enlarged version of the given structure and gives
-     * the options to copy the image or the SMILES string of the structure.
-     *
-     * @param aMoleculeDataModel MoleculeDataModel of the structure to be shown in the enlarged structure view
-     * @param anOwnerStage Stage to own the enlarged structure view's stage
-     * @throws NullPointerException if one of the given parameters is null
-     */
-    private void showEnlargedStructureView(MoleculeDataModel aMoleculeDataModel, Stage anOwnerStage)
-            throws NullPointerException {
-        //checks
-        Objects.requireNonNull(aMoleculeDataModel, "aMoleculeDataModel (instance of MoleculeDataModel) is null");
-        Objects.requireNonNull(anOwnerStage, "anOwnerStage (instance of Stage) is null");
-        //initialization of the view
-        Stage tmpEnlargedStructureViewStage = new Stage();
-        StackPane tmpEnlargedStructureViewStackPane = new StackPane();
-        tmpEnlargedStructureViewStackPane.setStyle(
-                "-fx-background-color: WHITE; " +
-                "-fx-effect: innershadow(gaussian, rgba(100, 100, 100, 0.9), " +
-                        OverviewViewController.OVERVIEW_VIEW_STRUCTURE_GRID_PANE_GRIDLINES_WIDTH / 2 + ", 0, 0, " +
-                        OverviewViewController.OVERVIEW_VIEW_STRUCTURE_GRID_PANE_GRIDLINES_WIDTH / 8 + ")"
-        );
-        Scene tmpScene = new Scene(tmpEnlargedStructureViewStackPane,
-                OverviewViewController.ENLARGED_STRUCTURE_VIEW_SCENE_INITIAL_WIDTH,
-                OverviewViewController.ENLARGED_STRUCTURE_VIEW_SCENE_INITIAL_HEIGHT);
-        tmpEnlargedStructureViewStage.setScene(tmpScene);
-        tmpEnlargedStructureViewStage.initModality(Modality.WINDOW_MODAL);
-        tmpEnlargedStructureViewStage.initOwner(anOwnerStage);
-        tmpEnlargedStructureViewStage.setTitle(Message.get("OverviewView.enlargedStructureView.title"));
-        String tmpIconURL = this.getClass().getClassLoader().getResource(
-                this.configuration.getProperty("mortar.imagesFolder")
-                        + this.configuration.getProperty("mortar.logo.icon.name")).toExternalForm();
-        tmpEnlargedStructureViewStage.getIcons().add(new Image(tmpIconURL));
-        tmpEnlargedStructureViewStage.setMinHeight(OverviewViewController.ENLARGED_STRUCTURE_VIEW_MIN_HEIGHT_VALUE);
-        tmpEnlargedStructureViewStage.setMinWidth(OverviewViewController.ENLARGED_STRUCTURE_VIEW_MIN_WIDTH_VALUE);
-        //generation of context menu for the options of copying the structure's image or SMILES String to the clipboard
-        ContextMenu tmpContextMenu = this.generateContextMenuWithListeners(true);
-        //
-        try {
-            //depiction of the structure
-            ImageView tmpStructureImage = new ImageView(DepictionUtil.depictImage(
-                    aMoleculeDataModel.getAtomContainer(),1.0,
-                    OverviewViewController.ENLARGED_STRUCTURE_VIEW_SCENE_INITIAL_WIDTH
-                            * OverviewViewController.ENLARGED_STRUCTURE_VIEW_IMAGE_TO_STACK_PANE_SIZE_RATIO,
-                    OverviewViewController.ENLARGED_STRUCTURE_VIEW_SCENE_INITIAL_HEIGHT
-                            * OverviewViewController.ENLARGED_STRUCTURE_VIEW_IMAGE_TO_STACK_PANE_SIZE_RATIO,
-                    true, true
-            ));
-            tmpEnlargedStructureViewStackPane.getChildren().add(tmpStructureImage);
-            tmpStructureImage.setOnContextMenuRequested(event -> tmpContextMenu.show(tmpStructureImage, event.getScreenX(), event.getScreenY()));
-            //listener for resize events to fit the structure depiction to the view size
-            ChangeListener<Number> tmpStageResizeEventListener = (observable, oldValue, newValue) -> Platform.runLater(() -> {
-                tmpEnlargedStructureViewStackPane.getChildren().clear();
-                try {
-                    ImageView tmpUpdatedStructureImage = new ImageView(
-                            DepictionUtil.depictImage(
-                                    aMoleculeDataModel.getAtomContainer(), 1.0,
-                                    tmpEnlargedStructureViewStackPane.getWidth()
-                                            * OverviewViewController.ENLARGED_STRUCTURE_VIEW_IMAGE_TO_STACK_PANE_SIZE_RATIO,
-                                    tmpEnlargedStructureViewStackPane.getHeight()
-                                            * OverviewViewController.ENLARGED_STRUCTURE_VIEW_IMAGE_TO_STACK_PANE_SIZE_RATIO,
-                                    true, true
-                            )
-                    );
-                    tmpEnlargedStructureViewStackPane.getChildren().add(tmpUpdatedStructureImage);
-                    tmpUpdatedStructureImage.setOnContextMenuRequested(event -> tmpContextMenu.show(tmpUpdatedStructureImage, event.getScreenX(), event.getScreenY()));
-                } catch (CDKException aCDKException) {
-                    //logging and guiMessageAlert at issues with structure depiction
-                    OverviewViewController.LOGGER.log(Level.SEVERE, aCDKException.toString(), aCDKException);
-                    GuiUtil.guiMessageAlert(
-                            Alert.AlertType.WARNING,
-                            Message.get("OverviewView.enlargedStructureView.issueWithStructureDepiction.title"),
-                            Message.get("OverviewView.enlargedStructureView.issueWithStructureDepiction.header"),
-                            Message.get("OverviewView.enlargedStructureView.issueWithStructureDepiction.text")
-                    );
-                    tmpEnlargedStructureViewStage.close();
-                }
-            });
-            tmpEnlargedStructureViewStage.heightProperty().addListener(tmpStageResizeEventListener);
-            tmpEnlargedStructureViewStage.widthProperty().addListener(tmpStageResizeEventListener);
-        } catch (CDKException aCDKException) {
-            //logging and guiMessageAlert at issues with structure depiction
-            OverviewViewController.LOGGER.log(Level.SEVERE, aCDKException.toString(), aCDKException);
-            GuiUtil.guiMessageAlert(
-                    Alert.AlertType.WARNING,
-                    Message.get("OverviewView.enlargedStructureView.issueWithStructureDepiction.title"),
-                    Message.get("OverviewView.enlargedStructureView.issueWithStructureDepiction.header"),
-                    Message.get("OverviewView.enlargedStructureView.issueWithStructureDepiction.text")
-            );
-            tmpEnlargedStructureViewStage.close();
-            return;
-        }
-        tmpEnlargedStructureViewStage.show();
-    }
     //</editor-fold>
 }
