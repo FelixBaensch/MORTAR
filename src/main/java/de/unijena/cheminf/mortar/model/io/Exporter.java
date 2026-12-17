@@ -567,8 +567,6 @@ public class Exporter {
                     //cloned to not alter a possibly cached atom container of the data model
                     IAtomContainer tmpAtomContainer = tmpStructure.getAtomContainer().clone();
                     this.setNameAndID(tmpAtomContainer, tmpStructure);
-                    //internal field that would only duplicate the title
-                    tmpAtomContainer.removeProperty(Importer.MOLECULE_NAME_PROPERTY_KEY);
                     if (aGenerate2dAtomCoordinates) {
                         try {
                             ChemUtil.generate2DCoordinates(tmpAtomContainer);
@@ -1238,7 +1236,8 @@ public class Exporter {
                 }
                 IAtomContainer tmpFragment;
                 try {
-                    tmpFragment = tmpFragmentDataModel.getAtomContainer();
+                    //cloned to not alter a possibly cached atom container of the data model
+                    tmpFragment = tmpFragmentDataModel.getAtomContainer().clone();
                     this.setNameAndID(tmpFragment, tmpFragmentDataModel);
                     IAtomContainer tmpFragmentClone = null;
                     boolean tmpPoint3dAvailable = ChemUtil.has3DCoordinates(tmpFragmentDataModel);
@@ -1330,7 +1329,8 @@ public class Exporter {
             }
             IAtomContainer tmpFragment;
             try {
-                tmpFragment = tmpFragmentDataModel.getAtomContainer();
+                //cloned to not alter a possibly cached atom container of the data model
+                tmpFragment = tmpFragmentDataModel.getAtomContainer().clone();
                 this.setNameAndID(tmpFragment, tmpFragmentDataModel);
                 IAtomContainer tmpFragmentClone = null;
                 boolean tmpPoint3dAvailable = ChemUtil.has3DCoordinates(tmpFragmentDataModel);
@@ -1433,7 +1433,8 @@ public class Exporter {
             }
             IAtomContainer tmpFragment;
             try {
-                tmpFragment = tmpFragmentDataModel.getAtomContainer();
+                //cloned to not alter a possibly cached atom container of the data model
+                tmpFragment = tmpFragmentDataModel.getAtomContainer().clone();
                 this.setNameAndID(tmpFragment, tmpFragmentDataModel);
                 IAtomContainer tmpFragmentClone = null;
                 boolean tmpPoint3dAvailable = ChemUtil.has3DCoordinates(tmpFragmentDataModel);
@@ -1520,9 +1521,13 @@ public class Exporter {
     /**
      * Sets the name of the given data model (for fragments, their ID, see {@link #getNameForExport(MoleculeDataModel)})
      * as title of the given atom container and its MORTAR ID, if available, as property under the key
-     * {@link #ID_PROPERTY_KEY}, so that both are written to exported chemical files.
+     * {@link #ID_PROPERTY_KEY}, so that both are written to exported chemical files. The MORTAR-internal name field
+     * {@link Importer#MOLECULE_NAME_PROPERTY_KEY} is removed, since it would only duplicate the title (or, for
+     * fragments that a fragmenter built from their parent molecule, contain the name of the parent molecule).
+     * <br>NOTE: The given atom container is changed, so it must be a copy and not a possibly cached atom container
+     * of the data model.
      *
-     * @param anAtomContainer atom container to be exported
+     * @param anAtomContainer copy of the atom container to be exported
      * @param aDataModel data model the atom container was created from
      */
     private void setNameAndID(IAtomContainer anAtomContainer, MoleculeDataModel aDataModel) {
@@ -1530,6 +1535,7 @@ public class Exporter {
         if (aDataModel.getId() != null) {
             anAtomContainer.setProperty(Exporter.ID_PROPERTY_KEY, aDataModel.getId());
         }
+        anAtomContainer.removeProperty(Importer.MOLECULE_NAME_PROPERTY_KEY);
     }
     //
     /**

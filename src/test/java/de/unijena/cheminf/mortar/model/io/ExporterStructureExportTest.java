@@ -37,6 +37,7 @@ import org.openscience.cdk.interfaces.IAtom;
 import org.openscience.cdk.interfaces.IAtomContainer;
 import org.openscience.cdk.io.iterator.IteratingSDFReader;
 import org.openscience.cdk.silent.SilentChemObjectBuilder;
+import org.openscience.cdk.smiles.SmilesParser;
 
 import java.io.File;
 import java.io.FileReader;
@@ -194,6 +195,40 @@ public class ExporterStructureExportTest {
         Assertions.assertEquals("Eth;anol", tmpReadStructures.get(1).getTitle());
         Assertions.assertEquals("Ertl_algorithm_1", tmpReadStructures.get(2).getTitle());
         Assertions.assertEquals("Ertl_algorithm_1", tmpReadStructures.get(2).getProperty(Exporter.ID_PROPERTY_KEY));
+    }
+    //
+    /**
+     * Tests that the fragments tab SD export writes the fragment ID as title and no internal name field, and that it
+     * does not change the atom container cached in the data model (kept atom container setting).
+     *
+     * @param aTempDir temporary directory provided by JUnit
+     * @throws Exception if anything goes wrong
+     */
+    @Test
+    public void testFragmentChemicalFileExportKeepsCachedAtomContainer(@TempDir Path aTempDir) throws Exception {
+        IAtomContainer tmpCachedContainer = new SmilesParser(SilentChemObjectBuilder.getInstance()).parseSmiles("OC1=CC=CC=C1");
+        tmpCachedContainer.setTitle("Glucoside X");
+        tmpCachedContainer.setProperty(Importer.MOLECULE_NAME_PROPERTY_KEY, "Glucoside X");
+        //keeps the given atom container, like with the respective setting
+        FragmentDataModel tmpFragment = new FragmentDataModel(tmpCachedContainer, false);
+        tmpFragment.setId("Sugar_Removal_Utility_1");
+        Exporter tmpExporter = new Exporter(new SettingsContainer());
+        File tmpFile = aTempDir.resolve("fragments.sdf").toFile();
+        List<String> tmpFailed = tmpExporter.exportFragmentsAsChemicalFile(tmpFile, List.of(tmpFragment), ChemFileTypes.SDF, false, true);
+        Assertions.assertNotNull(tmpFailed);
+        Assertions.assertTrue(tmpFailed.isEmpty());
+        IAtomContainer tmpReadFragment;
+        try (IteratingSDFReader tmpReader = new IteratingSDFReader(new FileReader(tmpFile), SilentChemObjectBuilder.getInstance())) {
+            tmpReadFragment = tmpReader.next();
+        }
+        Assertions.assertEquals("Sugar_Removal_Utility_1", tmpReadFragment.getTitle());
+        Assertions.assertEquals("Sugar_Removal_Utility_1", tmpReadFragment.getProperty(Exporter.ID_PROPERTY_KEY));
+        Assertions.assertNull(tmpReadFragment.getProperty(Importer.MOLECULE_NAME_PROPERTY_KEY));
+        //the cached atom container of the data model is not changed by the export
+        Assertions.assertSame(tmpCachedContainer, tmpFragment.getAtomContainer());
+        Assertions.assertEquals("Glucoside X", tmpCachedContainer.getTitle());
+        Assertions.assertEquals("Glucoside X", tmpCachedContainer.getProperty(Importer.MOLECULE_NAME_PROPERTY_KEY));
+        Assertions.assertNull(tmpCachedContainer.getProperty(Exporter.ID_PROPERTY_KEY));
     }
     //
     /**
