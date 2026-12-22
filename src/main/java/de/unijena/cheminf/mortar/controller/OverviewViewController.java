@@ -50,7 +50,6 @@ import javafx.event.Event;
 import javafx.event.EventHandler;
 import javafx.scene.Node;
 import javafx.scene.Scene;
-import javafx.scene.SnapshotParameters;
 import javafx.scene.control.Alert;
 import javafx.scene.control.Button;
 import javafx.scene.control.ContextMenu;
@@ -75,7 +74,6 @@ import javafx.scene.layout.Priority;
 import javafx.scene.layout.StackPane;
 import javafx.scene.layout.VBox;
 import javafx.scene.paint.Color;
-import javafx.scene.transform.Transform;
 import javafx.stage.FileChooser;
 import javafx.stage.Modality;
 import javafx.stage.Stage;
@@ -710,10 +708,11 @@ public class OverviewViewController implements IViewToolController {
     }
     //
     /**
-     * Takes a snapshot of the structure grid pane at the output scale of the screen, opens a save-file dialog, and
-     * writes the snapshot as a PNG file to the location chosen by the user. The snapshot is taken on the JavaFX
-     * application thread, the PNG encoding and writing run in the background, see
-     * {@link #startImageWriteThread(File, ImageFileWriter, Button, String)}.
+     * Takes a snapshot of the structure grid pane, opens a save-file dialog, and writes the snapshot as a PNG file to
+     * the location chosen by the user. The snapshot is taken on the JavaFX application thread, the PNG encoding and
+     * writing run in the background, see {@link #startImageWriteThread(File, IImageFileWriter, String)}. The snapshot
+     * has the logical size of the grid also on HiDPI screens, because the structure images in the grid are bitmaps of
+     * that size; a larger snapshot would only upsample them. The SVG export gives sharp structures.
      */
     private void takeScreenshotOfStructureGridPane() {
         String tmpMessageKeyPrefix = "OverviewView.screenshotButton";
@@ -721,14 +720,9 @@ public class OverviewViewController implements IViewToolController {
         if (tmpFile == null) {
             return;
         }
-        // It is rendered at the output scale of the screen so that the PNG is as sharp as the grid on HiDPI screens.
         WritableImage tmpSnapshot;
         try {
-            SnapshotParameters tmpSnapshotParameters = new SnapshotParameters();
-            tmpSnapshotParameters.setTransform(Transform.scale(
-                    this.overviewViewStage.getOutputScaleX(),
-                    this.overviewViewStage.getOutputScaleY()));
-            tmpSnapshot = this.overviewView.getStructureGridPane().snapshot(tmpSnapshotParameters, null);
+            tmpSnapshot = this.overviewView.getStructureGridPane().snapshot(null, null);
         } catch (RuntimeException | OutOfMemoryError anError) {
             // taken before the button is disabled, so a failed snapshot cannot leave it disabled
             OverviewViewController.LOGGER.log(Level.SEVERE, anError.toString(), anError);
@@ -742,7 +736,6 @@ public class OverviewViewController implements IViewToolController {
         this.startImageWriteThread(
                 tmpFile,
                 aFile -> ImageIO.write(SwingFXUtils.fromFXImage(tmpSnapshot, null), "png", aFile),
-                this.overviewView.getScreenshotButton(),
                 tmpMessageKeyPrefix);
     }
     //
@@ -750,9 +743,10 @@ public class OverviewViewController implements IViewToolController {
      * Opens a save-file dialog and saves the structures of the current page as an SVG file drawn by CDK, i.e. as a
      * vector image instead of a screenshot. The structures are drawn as a grid with the columns per page setting as
      * number of columns and the same bond length in all structures. In the fragments overview, each structure gets
-     * its molecule frequency and percentage as title, like on screen. A structure that cannot be depicted is left
-     * empty with an error title. Depiction and writing run in the background, see
-     * {@link #startImageWriteThread(File, ImageFileWriter, Button, String)}.
+     * its molecule frequency and percentage as title, like on screen. In the parent structures and item overviews,
+     * the first structure, which is highlighted on screen, gets a title saying what it is. A structure that cannot be
+     * depicted is left empty with an error title. Depiction and writing run in the background, see
+     * {@link #startImageWriteThread(File, IImageFileWriter, String)}.
      */
     private void saveStructureGridPaneAsSvg() {
         int tmpStructuresPerPage = this.rowsPerPageSetting.get() * this.columnsPerPageSetting.get();
@@ -769,6 +763,12 @@ public class OverviewViewController implements IViewToolController {
         //copied on the FX thread, the background thread only reads the copy
         final List<MoleculeDataModel> tmpPageMoleculeList = new ArrayList<>(this.moleculeDataModelList.subList(tmpFromIndex, tmpToIndex));
         final boolean tmpWithFrequencyTitles = this.dataSource == DataSources.FRAGMENTS_TAB;
+        //the highlighted first structure of the whole list, only on the first page
+        final String tmpHighlightTitle = this.withFirstStructureHighlight && tmpFromIndex == 0
+                ? Message.get(this.dataSource == DataSources.PARENT_MOLECULES_SAMPLE
+                        ? "OverviewView.svgButton.highlightTitle.parentMolecules"
+                        : "OverviewView.svgButton.highlightTitle.itemsTab")
+                : null;
         final int tmpColumnCount = this.columnsPerPageSetting.get();
         this.startImageWriteThread(
                 tmpFile,
@@ -777,22 +777,31 @@ public class OverviewViewController implements IViewToolController {
                             new DecimalFormatSymbols(Locale.getDefault()));
                     List<IAtomContainer> tmpAtomContainerList = new ArrayList<>(tmpPageMoleculeList.size());
                     List<String> tmpTitleList = new ArrayList<>(tmpPageMoleculeList.size());
-                    for (MoleculeDataModel tmpMoleculeDataModel : tmpPageMoleculeList) {
+                    for (int i = 0; i < tmpPageMoleculeList.size(); i++) {
+                        MoleculeDataModel tmpMoleculeDataModel = tmpPageMoleculeList.get(i);
+                        IAtomContainer tmpAtomContainer;
+                        String tmpTitle;
+                        //both are determined before either is added, so that the two lists stay in step
                         try {
-                            tmpAtomContainerList.add(tmpMoleculeDataModel.getAtomContainer());
-                            tmpTitleList.add(tmpWithFrequencyTitles && tmpMoleculeDataModel instanceof FragmentDataModel tmpFragment
-                                    ? OverviewViewController.getFragmentFrequencyLabel(tmpFragment, tmpDecimalFormat)
-                                    : "");
+                            tmpAtomContainer = tmpMoleculeDataModel.getAtomContainer();
+                            if (i == 0 && tmpHighlightTitle != null) {
+                                tmpTitle = tmpHighlightTitle;
+                            } else if (tmpWithFrequencyTitles && tmpMoleculeDataModel instanceof FragmentDataModel tmpFragment) {
+                                tmpTitle = OverviewViewController.getFragmentFrequencyLabel(tmpFragment, tmpDecimalFormat);
+                            } else {
+                                tmpTitle = "";
+                            }
                         } catch (CDKException | NullPointerException anException) {
                             OverviewViewController.LOGGER.log(Level.WARNING, anException.toString(), anException);
-                            tmpAtomContainerList.add(SilentChemObjectBuilder.getInstance().newAtomContainer());
-                            tmpTitleList.add(Message.get("OverviewView.ErrorLabel.text"));
+                            tmpAtomContainer = SilentChemObjectBuilder.getInstance().newAtomContainer();
+                            tmpTitle = Message.get("OverviewView.ErrorLabel.text");
                         }
+                        tmpAtomContainerList.add(tmpAtomContainer);
+                        tmpTitleList.add(tmpTitle);
                     }
                     String tmpSvg = DepictionUtil.depictSvgGrid(tmpAtomContainerList, tmpTitleList, tmpColumnCount);
                     Files.writeString(aFile.toPath(), tmpSvg, StandardCharsets.UTF_8);
                 },
-                this.overviewView.getSvgButton(),
                 tmpMessageKeyPrefix);
     }
     //
@@ -863,28 +872,28 @@ public class OverviewViewController implements IViewToolController {
     //
     /**
      * Writes an image file of the overview in a background daemon thread, so that depiction, encoding and disk I/O
-     * do not block the JavaFX application thread. The given button is disabled while the file is written. On
+     * do not block the JavaFX application thread. The screenshot and SVG buttons are both disabled while the file is
+     * written, so that two writes cannot run at the same time, e.g. to the same file. On
      * success, an information alert with the file path is shown; on failure, the exception is logged and an
      * exception alert is shown. Both alerts take their texts from the message keys with the given prefix.
      * <p>
-     *     The callbacks run on the JavaFX application thread. They use the button and stage captured here, not the
+     *     The callbacks run on the JavaFX application thread. They use the buttons and stage captured here, not the
      *     fields, because {@code clearGUICachesAtClosing()} nulls {@code this.overviewView} and
-     *     {@code this.overviewViewStage} when the window is closed during the write; the button is only re-enabled
+     *     {@code this.overviewViewStage} when the window is closed during the write; the buttons are only re-enabled
      *     if the window is still showing.
      * </p>
      *
      * @param aDestinationFile the file to write to
      * @param aWriter writes the image to the given file; called on the background thread
-     * @param aButton the button that started the export, disabled until the write ends
      * @param aMessageKeyPrefix prefix of the message keys of the export, e.g. "OverviewView.svgButton"
      */
     private void startImageWriteThread(
             File aDestinationFile,
-            ImageFileWriter aWriter,
-            Button aButton,
+            IImageFileWriter aWriter,
             String aMessageKeyPrefix
     ) {
         final Stage tmpCapturedStage = this.overviewViewStage;
+        final List<Button> tmpExportButtons = List.of(this.overviewView.getScreenshotButton(), this.overviewView.getSvgButton());
         Task<Void> tmpWriteTask = new Task<>() {
             @Override
             protected Void call() throws Exception {
@@ -894,7 +903,7 @@ public class OverviewViewController implements IViewToolController {
         };
         tmpWriteTask.setOnSucceeded(workerStateEvent -> {
             if (tmpCapturedStage != null && tmpCapturedStage.isShowing()) {
-                aButton.setDisable(false);
+                tmpExportButtons.forEach(aButton -> aButton.setDisable(false));
             }
             //note: we cannot report this via the status bar because the MainViewController alone can update it
             GuiUtil.guiMessageAlert(
@@ -908,7 +917,7 @@ public class OverviewViewController implements IViewToolController {
             Throwable tmpCause = tmpWriteTask.getException();
             OverviewViewController.LOGGER.log(Level.SEVERE, tmpCause.toString(), tmpCause);
             if (tmpCapturedStage != null && tmpCapturedStage.isShowing()) {
-                aButton.setDisable(false);
+                tmpExportButtons.forEach(aButton -> aButton.setDisable(false));
             }
             Exception tmpException = (tmpCause instanceof Exception anException)
                     ? anException : new RuntimeException(tmpCause);
@@ -919,8 +928,7 @@ public class OverviewViewController implements IViewToolController {
                     tmpException
             );
         });
-        // Disable the button while the write is in progress to prevent duplicate saves
-        aButton.setDisable(true);
+        tmpExportButtons.forEach(aButton -> aButton.setDisable(true));
         Thread tmpWriteThread = new Thread(tmpWriteTask, "OverviewView-ImageWrite");
         tmpWriteThread.setDaemon(true);
         tmpWriteThread.start();
@@ -1368,11 +1376,12 @@ public class OverviewViewController implements IViewToolController {
     //
     //</editor-fold>
     //
+    //<editor-fold desc="private interfaces" defaultstate="collapsed">
     /**
      * Writes an image to a file; used to run the writing of overview images in the background.
      */
     @FunctionalInterface
-    private interface ImageFileWriter {
+    private interface IImageFileWriter {
         /**
          * Writes the image to the given file.
          *
@@ -1381,4 +1390,5 @@ public class OverviewViewController implements IViewToolController {
          */
         void write(File aFile) throws Exception;
     }
+    //</editor-fold>
 }

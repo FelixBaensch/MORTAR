@@ -119,13 +119,6 @@ public class GuiUtil {
      * Configuration class to read resource file paths from.
      */
     private static final IConfiguration CONFIGURATION;
-    //
-    /**
-     * Directory the last structure SVG was saved to in this session; null until the first save, then the dialog opens
-     * in the user's home directory. The structure context menus have no access to the settings container that holds
-     * the recent directory of the other exports.
-     */
-    private static File structureSvgDirectory = null;
     static {
         try {
             CONFIGURATION = Configuration.getInstance();
@@ -135,6 +128,15 @@ public class GuiUtil {
             throw new NullPointerException("Configuration could not be initialized");
         }
     }
+    //</editor-fold>
+    //
+    //<editor-fold desc="private static class variables" defaultstate="collapsed">
+    /**
+     * Directory the last structure SVG was saved to in this session; null before the first save, when the save dialog
+     * opens in the user's home directory. The structure context menus have no access to the settings container that
+     * holds the recent directory of the other exports.
+     */
+    private static File structureSvgDirectory = null;
     //</editor-fold>
     //
     //<editor-fold desc="Private constructor">
@@ -1081,7 +1083,8 @@ public class GuiUtil {
             ));
             tmpEnlargedStructureViewStackPane.getChildren().add(tmpStructureImage);
             //copy items of the structure context menu, without the "Enlarge Structure" item
-            tmpContextMenu.getItems().addAll(GuiUtil.createStructureMenuItems(aMoleculeDataModel, anOwnerStage, false));
+            //the enlarged view blocks its owner, so dialogs opened from its menu need the enlarged view as owner
+            tmpContextMenu.getItems().addAll(GuiUtil.createStructureMenuItems(aMoleculeDataModel, tmpEnlargedStructureViewStage, false));
             //the context menu is registered on the pane so that it also opens on the white area around the structure
             tmpEnlargedStructureViewStackPane.setOnContextMenuRequested(event -> GuiUtil.showContextMenu(tmpContextMenu, tmpEnlargedStructureViewStackPane, event));
             //listener for size changes of the pane to fit the structure depiction to the pane size
