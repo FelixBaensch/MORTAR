@@ -160,6 +160,10 @@ public class Exporter {
          * Enum for png extension.
          */
         PNG(".png"),
+        /**
+         * Enum for svg extension.
+         */
+        SVG(".svg"),
         ;
         //
         /**

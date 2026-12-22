@@ -31,9 +31,12 @@ import de.unijena.cheminf.mortar.model.util.BasicDefinitions;
 import javafx.embed.swing.SwingFXUtils;
 import javafx.scene.image.Image;
 
+import org.openscience.cdk.CDKConstants;
+import org.openscience.cdk.depict.Depiction;
 import org.openscience.cdk.depict.DepictionGenerator;
 import org.openscience.cdk.exception.CDKException;
 import org.openscience.cdk.interfaces.IAtomContainer;
+import org.openscience.cdk.renderer.elements.MarkedElement;
 
 import java.awt.Color;
 import java.awt.Font;
@@ -43,6 +46,8 @@ import java.awt.RenderingHints;
 import java.awt.image.BufferedImage;
 import java.text.DecimalFormat;
 import java.text.DecimalFormatSymbols;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
 import java.util.logging.Level;
@@ -119,6 +124,12 @@ public class DepictionUtil {
      * Standard font style for depicting structure images with text.
      */
     private static final int FONT_STYLE_FOR_IMAGE_WITH_TEXT = Font.BOLD;
+    //
+    /**
+     * Margin around SVG depictions as fraction of the smaller side of the image (or grid cell); the CDK default margin
+     * lets fill to fit depictions touch the image border.
+     */
+    private static final double SVG_MARGIN_FRACTION = 0.05;
     //</editor-fold>
     //
     //<editor-fold desc="private constructor">
@@ -592,6 +603,83 @@ public class DepictionUtil {
                     aHeight > 0 ? (int) aHeight : (int) BasicDefinitions.DEFAULT_IMAGE_HEIGHT_DEFAULT);
         }
     }
+    //
+    /**
+     * Creates and returns an SVG document of the given AtomContainer with the given width and height (in pixels),
+     * fill to fit and an opaque white background, i.e. the vector counterpart of the structure images copied to the
+     * clipboard.
+     *
+     * @param anAtomContainer IAtomContainer; the molecule to depict
+     * @param aWidth double for image width
+     * @param aHeight double for image height
+     * @return SVG document of the 2D structure as string
+     * @throws CDKException if a depiction cannot be generated
+     */
+    public static String depictSvg(IAtomContainer anAtomContainer, double aWidth, double aHeight) throws CDKException {
+        Objects.requireNonNull(anAtomContainer, "anAtomContainer (instance of IAtomContainer) is null.");
+        return DepictionUtil.createDepictionGenerator(1.0, aWidth, aHeight, true, true)
+                .withMargin(DepictionUtil.SVG_MARGIN_FRACTION * Math.min(aWidth, aHeight))
+                .depict(anAtomContainer).toSvgStr(Depiction.UNITS_PX);
+    }
+    //
+    /**
+     * Creates and returns an SVG document of the given AtomContainers drawn as a grid with the given number of
+     * columns, an opaque white background and the same bond length in all structures. The number of rows follows
+     * from the number of structures. Each structure gets the title at the same position in the given title list
+     * below it; an empty title draws no title. The given AtomContainers are not changed, titles are set on clones.
+     *
+     * @param anAtomContainerList IAtomContainer list; the molecules to depict
+     * @param aTitleList titles of the molecules, same size as anAtomContainerList
+     * @param aColumnCount number of grid columns, at least 1
+     * @param aCellWidth width of one grid cell in pixels
+     * @param aCellHeight height of one grid cell in pixels
+     * @return SVG document of the grid as string
+     * @throws CDKException if a depiction cannot be generated
+     */
+    public static String depictSvgGrid(
+            List<IAtomContainer> anAtomContainerList,
+            List<String> aTitleList,
+            int aColumnCount,
+            double aCellWidth,
+            double aCellHeight
+    ) throws CDKException {
+        Objects.requireNonNull(anAtomContainerList, "anAtomContainerList is null.");
+        Objects.requireNonNull(aTitleList, "aTitleList is null.");
+        if (anAtomContainerList.isEmpty() || anAtomContainerList.size() != aTitleList.size() || aColumnCount < 1) {
+            throw new IllegalArgumentException("The molecule list must not be empty and must have the same size as the "
+                    + "title list, and the column count must be at least 1.");
+        }
+        int tmpColumnCount = Math.min(aColumnCount, anAtomContainerList.size());
+        int tmpRowCount = (anAtomContainerList.size() + tmpColumnCount - 1) / tmpColumnCount;
+        List<IAtomContainer> tmpTitledAtomContainerList = new ArrayList<>(anAtomContainerList.size());
+        boolean tmpHasTitles = false;
+        for (int i = 0; i < anAtomContainerList.size(); i++) {
+            IAtomContainer tmpClone;
+            try {
+                tmpClone = anAtomContainerList.get(i).clone();
+            } catch (CloneNotSupportedException anException) {
+                throw new CDKException("Molecule could not be cloned for depiction.", anException);
+            }
+            //CDK writes the ids set by earlier depictions of the molecule into the SVG; removed so that the ids of
+            // the grid are unique even if the same molecule is depicted twice or was depicted before
+            tmpClone.removeProperty(MarkedElement.ID_KEY);
+            tmpClone.atoms().forEach(anAtom -> anAtom.removeProperty(MarkedElement.ID_KEY));
+            tmpClone.bonds().forEach(aBond -> aBond.removeProperty(MarkedElement.ID_KEY));
+            String tmpTitle = aTitleList.get(i) == null ? "" : aTitleList.get(i);
+            tmpClone.setProperty(CDKConstants.TITLE, tmpTitle);
+            tmpHasTitles |= !tmpTitle.isEmpty();
+            tmpTitledAtomContainerList.add(tmpClone);
+        }
+        //fill to fit scales the whole grid, so all structures keep the same bond length
+        DepictionGenerator tmpGenerator = DepictionUtil.createDepictionGenerator(
+                1.0, aCellWidth * tmpColumnCount, aCellHeight * tmpRowCount, true, true)
+                .withMargin(DepictionUtil.SVG_MARGIN_FRACTION * Math.min(aCellWidth, aCellHeight));
+        if (tmpHasTitles) {
+            //CDK draws titles in red by default; black like the frequency labels in the overview
+            tmpGenerator = tmpGenerator.withMolTitle().withTitleColor(Color.BLACK);
+        }
+        return tmpGenerator.depict(tmpTitledAtomContainerList, tmpRowCount, tmpColumnCount).toSvgStr(Depiction.UNITS_PX);
+    }
     //</editor-fold>
     //
     //<editor-fold desc="package-private static methods" defaultstate="collapsed">
@@ -616,17 +704,8 @@ public class DepictionUtil {
             boolean aFillToFit,
             boolean isBackgroundWhite
     ) throws CDKException {
-        DepictionGenerator tmpGenerator = new DepictionGenerator()
-                .withAtomColors()
-                .withAromaticDisplay()
-                .withSize(aWidth, aHeight)
-                .withZoom(aZoom)
-                //color is white by sRGB values and fourth param alpha decides over opaque (1.0f) and transparent (0.0f)
-                .withBackgroundColor(new Color(1.0f, 1.0f, 1.0f, isBackgroundWhite? 1.0f : 0.0f));
-        if (aFillToFit) {
-            tmpGenerator = tmpGenerator.withFillToFit();
-        }
-        BufferedImage tmpDepiction = tmpGenerator.depict(anAtomContainer).toImg();
+        BufferedImage tmpDepiction = DepictionUtil.createDepictionGenerator(aZoom, aWidth, aHeight, aFillToFit, isBackgroundWhite)
+                .depict(anAtomContainer).toImg();
         if (!isBackgroundWhite) {
             return tmpDepiction;
         }
@@ -653,6 +732,36 @@ public class DepictionUtil {
     //</editor-fold>
     //
     //<editor-fold desc="private static methods" defaultstate="collapsed">
+    /**
+     * Creates the CDK depiction generator with the MORTAR standard settings used for all structure depictions.
+     *
+     * @param aZoom double; the zoom is a scaling factor, specifying a zoom of 2 is double size, 0.5 half size, etc.
+     * @param aWidth double for image width
+     * @param aHeight double for image height
+     * @param aFillToFit boolean; if true, resizes depictions to fill all available space (only if a size is specified)
+     * @param isBackgroundWhite true for an opaque white background; false for a transparent background
+     * @return configured depiction generator
+     */
+    private static DepictionGenerator createDepictionGenerator(
+            double aZoom,
+            double aWidth,
+            double aHeight,
+            boolean aFillToFit,
+            boolean isBackgroundWhite
+    ) {
+        DepictionGenerator tmpGenerator = new DepictionGenerator()
+                .withAtomColors()
+                .withAromaticDisplay()
+                .withSize(aWidth, aHeight)
+                .withZoom(aZoom)
+                //color is white by sRGB values and fourth param alpha decides over opaque (1.0f) and transparent (0.0f)
+                .withBackgroundColor(new Color(1.0f, 1.0f, 1.0f, isBackgroundWhite? 1.0f : 0.0f));
+        if (aFillToFit) {
+            tmpGenerator = tmpGenerator.withFillToFit();
+        }
+        return tmpGenerator;
+    }
+    //
     /**
      * Returns the message to show in an error image for the given exception caught during depiction. CDK exception
      * messages are shown as they are; other exceptions (e.g. unexpected NullPointerExceptions) only get a generic

@@ -53,7 +53,6 @@ import javafx.scene.Scene;
 import javafx.scene.SnapshotParameters;
 import javafx.scene.control.Alert;
 import javafx.scene.control.Button;
-import javafx.scene.control.ButtonType;
 import javafx.scene.control.ContextMenu;
 import javafx.scene.control.Label;
 import javafx.scene.control.MenuItem;
@@ -83,13 +82,16 @@ import javafx.stage.Stage;
 import javafx.stage.WindowEvent;
 
 import org.openscience.cdk.exception.CDKException;
+import org.openscience.cdk.interfaces.IAtomContainer;
+import org.openscience.cdk.silent.SilentChemObjectBuilder;
 
 import javax.imageio.ImageIO;
 
 import java.awt.FontMetrics;
 import java.awt.Graphics2D;
 import java.io.File;
-import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.text.DecimalFormat;
 import java.text.DecimalFormatSymbols;
 import java.util.ArrayList;
@@ -522,6 +524,9 @@ public class OverviewViewController implements IViewToolController {
         //screenshot button listener
         this.overviewView.getScreenshotButton().setOnAction(actionEvent -> this.takeScreenshotOfStructureGridPane());
         //
+        //SVG button listener
+        this.overviewView.getSvgButton().setOnAction(actionEvent -> this.saveStructureGridPaneAsSvg());
+        //
         //listener to distinguish a drag from a click event (on the image views)
         /*
          * The following block of code was inspired by a post of the user "mipa" of the stackoverflow community;
@@ -705,22 +710,103 @@ public class OverviewViewController implements IViewToolController {
     }
     //
     /**
-     * Takes a snapshot of the structure grid pane, opens a save-file dialog, and writes the result as a PNG file
-     * to the location chosen by the user.
-     *
-     * <p>
-     *     The {@link javax.imageio.ImageIO#write} call is executed in a background {@link Task} so that
-     *     encoding and disk I/O do not block the JavaFX event thread for large grid snapshots.
-     *     Success and error alerts are shown back on the FX thread via the task's
-     *     {@code onSucceeded}/{@code onFailed} callbacks, which JavaFX dispatches on the application thread.
-     *     The screenshot button and the stage reference are captured into local {@code final} variables
-     *     before the task is started, so the callbacks remain safe even if the user closes the Overview
-     *     window while the write is still running (which would null {@code this.overviewView} and
-     *     {@code this.overviewViewStage} via {@code clearGUICachesAtClosing()}).  Each callback checks
-     *     that the stage is still showing before it touches any UI element.
-     * </p>
+     * Takes a snapshot of the structure grid pane at the output scale of the screen, opens a save-file dialog, and
+     * writes the snapshot as a PNG file to the location chosen by the user. The snapshot is taken on the JavaFX
+     * application thread, the PNG encoding and writing run in the background, see
+     * {@link #startImageWriteThread(File, ImageFileWriter, Button, String)}.
      */
     private void takeScreenshotOfStructureGridPane() {
+        String tmpMessageKeyPrefix = "OverviewView.screenshotButton";
+        File tmpFile = this.chooseOverviewImageFile(Exporter.FileExtension.PNG, tmpMessageKeyPrefix);
+        if (tmpFile == null) {
+            return;
+        }
+        // It is rendered at the output scale of the screen so that the PNG is as sharp as the grid on HiDPI screens.
+        WritableImage tmpSnapshot;
+        try {
+            SnapshotParameters tmpSnapshotParameters = new SnapshotParameters();
+            tmpSnapshotParameters.setTransform(Transform.scale(
+                    this.overviewViewStage.getOutputScaleX(),
+                    this.overviewViewStage.getOutputScaleY()));
+            tmpSnapshot = this.overviewView.getStructureGridPane().snapshot(tmpSnapshotParameters, null);
+        } catch (RuntimeException | OutOfMemoryError anError) {
+            // taken before the button is disabled, so a failed snapshot cannot leave it disabled
+            OverviewViewController.LOGGER.log(Level.SEVERE, anError.toString(), anError);
+            GuiUtil.guiExceptionAlert(
+                    Message.get(tmpMessageKeyPrefix + ".error.title"),
+                    Message.get(tmpMessageKeyPrefix + ".error.header"),
+                    Message.get(tmpMessageKeyPrefix + ".error.text"),
+                    (anError instanceof Exception anException) ? anException : new RuntimeException(anError));
+            return;
+        }
+        this.startImageWriteThread(
+                tmpFile,
+                aFile -> ImageIO.write(SwingFXUtils.fromFXImage(tmpSnapshot, null), "png", aFile),
+                this.overviewView.getScreenshotButton(),
+                tmpMessageKeyPrefix);
+    }
+    //
+    /**
+     * Opens a save-file dialog and saves the structures of the current page as an SVG file drawn by CDK, i.e. as a
+     * vector image instead of a screenshot. The structures are drawn as a grid with the columns per page setting as
+     * number of columns and the same bond length in all structures. In the fragments overview, each structure gets
+     * its molecule frequency and percentage as title, like on screen. A structure that cannot be depicted is left
+     * empty with an error title. Depiction and writing run in the background, see
+     * {@link #startImageWriteThread(File, ImageFileWriter, Button, String)}.
+     */
+    private void saveStructureGridPaneAsSvg() {
+        int tmpStructuresPerPage = this.rowsPerPageSetting.get() * this.columnsPerPageSetting.get();
+        int tmpFromIndex = this.overviewView.getPagination().getCurrentPageIndex() * tmpStructuresPerPage;
+        int tmpToIndex = Math.min(tmpFromIndex + tmpStructuresPerPage, this.moleculeDataModelList.size());
+        if (tmpFromIndex >= tmpToIndex) {
+            return;
+        }
+        String tmpMessageKeyPrefix = "OverviewView.svgButton";
+        File tmpFile = this.chooseOverviewImageFile(Exporter.FileExtension.SVG, tmpMessageKeyPrefix);
+        if (tmpFile == null) {
+            return;
+        }
+        //copied on the FX thread, the background thread only reads the copy
+        final List<MoleculeDataModel> tmpPageMoleculeList = new ArrayList<>(this.moleculeDataModelList.subList(tmpFromIndex, tmpToIndex));
+        final boolean tmpWithFrequencyTitles = this.dataSource == DataSources.FRAGMENTS_TAB;
+        final int tmpColumnCount = this.columnsPerPageSetting.get();
+        this.startImageWriteThread(
+                tmpFile,
+                aFile -> {
+                    DecimalFormat tmpDecimalFormat = new DecimalFormat(OverviewViewController.FRAGMENT_FREQUENCIES_DECIMAL_FORMAT,
+                            new DecimalFormatSymbols(Locale.getDefault()));
+                    List<IAtomContainer> tmpAtomContainerList = new ArrayList<>(tmpPageMoleculeList.size());
+                    List<String> tmpTitleList = new ArrayList<>(tmpPageMoleculeList.size());
+                    for (MoleculeDataModel tmpMoleculeDataModel : tmpPageMoleculeList) {
+                        try {
+                            tmpAtomContainerList.add(tmpMoleculeDataModel.getAtomContainer());
+                            tmpTitleList.add(tmpWithFrequencyTitles && tmpMoleculeDataModel instanceof FragmentDataModel tmpFragment
+                                    ? OverviewViewController.getFragmentFrequencyLabel(tmpFragment, tmpDecimalFormat)
+                                    : "");
+                        } catch (CDKException | NullPointerException anException) {
+                            OverviewViewController.LOGGER.log(Level.WARNING, anException.toString(), anException);
+                            tmpAtomContainerList.add(SilentChemObjectBuilder.getInstance().newAtomContainer());
+                            tmpTitleList.add(Message.get("OverviewView.ErrorLabel.text"));
+                        }
+                    }
+                    String tmpSvg = DepictionUtil.depictSvgGrid(tmpAtomContainerList, tmpTitleList, tmpColumnCount,
+                            BasicDefinitions.DEFAULT_IMAGE_WIDTH_DEFAULT, BasicDefinitions.DEFAULT_IMAGE_HEIGHT_DEFAULT);
+                    Files.writeString(aFile.toPath(), tmpSvg, StandardCharsets.UTF_8);
+                },
+                this.overviewView.getSvgButton(),
+                tmpMessageKeyPrefix);
+    }
+    //
+    /**
+     * Opens a save-file dialog for an image of the overview with the given extension, in the recent directory and
+     * with the overview title as initial file name, and returns the chosen file. The extension is appended if the
+     * user did not type it, asking before an existing file is overwritten. The recent directory is updated.
+     *
+     * @param anExtension file extension of the image
+     * @param aMessageKeyPrefix prefix of the message keys of the export, e.g. "OverviewView.svgButton"
+     * @return the file to write to, or null if the user canceled
+     */
+    private File chooseOverviewImageFile(Exporter.FileExtension anExtension, String aMessageKeyPrefix) {
         File tmpRecentDirectory = new File(this.settingsContainer.getRecentDirectoryPathSetting());
         if (!tmpRecentDirectory.isDirectory()) {
             tmpRecentDirectory = new File(SettingsContainer.RECENT_DIRECTORY_PATH_SETTING_DEFAULT);
@@ -741,177 +827,104 @@ public class OverviewViewController implements IViewToolController {
         }
         String tmpNonExistingFilePath = FileUtil.getNonExistingFilePath(
                 tmpRecentDirectory + File.separator + tmpBaseName,
-                Exporter.FileExtension.PNG.toString());
+                anExtension.toString());
         FileChooser tmpFileChooser = new FileChooser();
-        tmpFileChooser.setTitle(Message.get("OverviewView.screenshotButton.fileChooser.title"));
+        tmpFileChooser.setTitle(Message.get(aMessageKeyPrefix + ".fileChooser.title"));
         tmpFileChooser.getExtensionFilters().add(
-                new FileChooser.ExtensionFilter("PNG", "*" + Exporter.FileExtension.PNG)
+                new FileChooser.ExtensionFilter(anExtension.toString().substring(1).toUpperCase(Locale.ROOT), "*" + anExtension)
         );
         tmpFileChooser.setInitialDirectory(tmpRecentDirectory);
         tmpFileChooser.setInitialFileName(tmpNonExistingFilePath.substring(
                 tmpNonExistingFilePath.lastIndexOf(File.separator) + 1));
-        File tmpFile = tmpFileChooser.showSaveDialog(this.overviewViewStage);
-        if (tmpFile == null) {
-            // user canceled the dialog
-            return;
+        File tmpFile = GuiUtil.appendExtensionAndConfirmOverwrite(
+                tmpFileChooser.showSaveDialog(this.overviewViewStage), anExtension.toString());
+        if (tmpFile != null) {
+            this.settingsContainer.setRecentDirectoryPathSetting(tmpFile.getParent() + File.separator);
         }
-        if (!tmpFile.getName().toLowerCase(Locale.ROOT).endsWith(Exporter.FileExtension.PNG.toString().toLowerCase(Locale.ROOT))) {
-            tmpFile = new File(tmpFile.getAbsolutePath() + Exporter.FileExtension.PNG);
-            // the file chooser only asked about overwriting the name without extension, so ask again for the new name
-            if (tmpFile.exists() && GuiUtil.guiConfirmationAlert(
-                    Message.get("OverviewView.screenshotButton.overwrite.title"),
-                    Message.get("OverviewView.screenshotButton.overwrite.header"),
-                    tmpFile.getAbsolutePath()) != ButtonType.OK) {
-                return;
-            }
-        }
-        this.settingsContainer.setRecentDirectoryPathSetting(tmpFile.getParent() + File.separator);
-        // Snapshot must be taken on the FX thread; the resulting WritableImage is then passed to the background task.
-        // It is rendered at the output scale of the screen so that the PNG is as sharp as the grid on HiDPI screens.
-        WritableImage tmpSnapshot;
-        try {
-            SnapshotParameters tmpSnapshotParameters = new SnapshotParameters();
-            tmpSnapshotParameters.setTransform(Transform.scale(
-                    this.overviewViewStage.getOutputScaleX(),
-                    this.overviewViewStage.getOutputScaleY()));
-            tmpSnapshot = this.overviewView.getStructureGridPane().snapshot(tmpSnapshotParameters, null);
-        } catch (RuntimeException | OutOfMemoryError anError) {
-            // taken before the button is disabled, so a failed snapshot cannot leave it disabled
-            OverviewViewController.LOGGER.log(Level.SEVERE, anError.toString(), anError);
-            GuiUtil.guiExceptionAlert(
-                    Message.get("OverviewView.screenshotButton.error.title"),
-                    Message.get("OverviewView.screenshotButton.error.header"),
-                    Message.get("OverviewView.screenshotButton.error.text"),
-                    (anError instanceof Exception anException) ? anException : new RuntimeException(anError));
-            return;
-        }
-        // Disable the button while the write is in progress to prevent duplicate saves
-        this.overviewView.getScreenshotButton().setDisable(true);
-        // Capture UI references into local finals before handing off to the background task.
-        // clearGUICachesAtClosing() nulls this.overviewView and this.overviewViewStage when the
-        // window is closed, so the onSucceeded/onFailed callbacks must not dereference those
-        // fields after the task completes – they use the captured locals instead.
-        final Button tmpFinalScreenshotButton = this.overviewView.getScreenshotButton();
-        final Stage tmpFinalCapturedStage = this.overviewViewStage;
-        final File tmpFinalFile = tmpFile;
-        Thread tmpWriteThread = this.createSnapshotWriteThread(
-                tmpFinalFile,
-                tmpSnapshot,
-                tmpFinalScreenshotButton,
-                tmpFinalCapturedStage);
-        tmpWriteThread.start();
+        return tmpFile;
     }
     //
     /**
-     * Builds and returns a configured, <em>unstarted</em> daemon {@link Thread} that encodes the given
-     * JavaFX {@link WritableImage} as a PNG file and writes it to disk.
+     * Returns the frequency label shown below a fragment in the fragments overview: its molecule frequency and
+     * molecule percentage.
      *
-     * <p>
-     *     The work is wrapped in a {@link Task}{@code <Void>} whose {@code call()} method invokes
-     *     {@link javax.imageio.ImageIO#write} off the JavaFX application thread, keeping the UI
-     *     responsive during potentially slow encoding and I/O operations on large grid snapshots.
-     * </p>
-     *
-     * <h4>Lifecycle of captured UI references</h4>
-     * <p>
-     *     Because {@link #clearGUICachesAtClosing()} nulls {@code this.overviewView} and
-     *     {@code this.overviewViewStage} when the Overview window is closed, the task callbacks
-     *     <em>must not</em> access those instance fields after the task completes.
-     *     To prevent a {@link NullPointerException}, the caller
-     *     ({@link #takeScreenshotOfStructureGridPane()}) captures the screenshot
-     *     {@link javafx.scene.control.Button} and the current stage into {@code final} local
-     *     variables <em>before</em> starting the thread, then passes them here as
-     *     {@code aScreenshotButton} and {@code aCapturedStage}. These references remain valid
-     *     for the entire lifetime of the task regardless of whether the window is subsequently
-     *     closed.
-     * </p>
-     *
-     * <h4>Callback behaviour</h4>
-     * <ul>
-     *   <li><b>onSucceeded</b> – dispatched on the JavaFX application thread by the framework.
-     *       Re-enables the screenshot button, but only if {@code aCapturedStage} is still showing.
-     *       Always logs the success and shows an informational
-     *       {@link javafx.scene.control.Alert} with the saved file path</li>
-     *   <li><b>onFailed</b> – dispatched on the JavaFX application thread by the framework.
-     *       Always logs the failure at {@link java.util.logging.Level#SEVERE}.
-     *       Re-enables the screenshot button only if {@code aCapturedStage} is still showing, so no UI is touched
-     *       after the window has been closed. Always shows an exception alert.
-     *       </li>
-     * </ul>
-     *
-     * <p>
-     *     The returned thread is configured as a daemon thread (so it does not prevent JVM
-     *     shutdown) with the name {@code "OverviewView-ScreenshotWrite"}.
-     *     The caller is responsible for calling {@link Thread#start()} on the returned thread.
-     * </p>
-     *
-     * @param aDestinationPNGFile     the destination {@link File} to write the PNG image to;
-     *                                must not be {@code null} and its parent directory must be writable
-     * @param aWritableImageSnapshot the {@link WritableImage} snapshot of the structure grid pane
-     *                                to encode; must have been captured on the JavaFX application
-     *                                thread before this method is called
-     * @param aScreenshotButton       the screenshot {@link javafx.scene.control.Button} to re-enable
-     *                                in the callbacks; captured by the caller before
-     *                                {@link #clearGUICachesAtClosing()} could null
-     *                                {@code this.overviewView}
-     * @param aCapturedStage          the {@link Stage} of the overview window at the time the
-     *                                screenshot was triggered; captured by the caller before
-     *                                {@link #clearGUICachesAtClosing()} could null
-     *                                {@code this.overviewViewStage}; the callbacks check
-     *                                {@link Stage#isShowing()} on this reference before touching
-     *                                any UI element
-     * @return a configured, unstarted daemon {@link Thread} whose {@link Thread#start()} will
-     *         trigger the background PNG write
+     * @param aFragment fragment
+     * @param aDecimalFormat format of the percentage
+     * @return frequency label, e.g. "12 (3.45%)"
      */
-    private Thread createSnapshotWriteThread(
-            File aDestinationPNGFile,
-            WritableImage aWritableImageSnapshot,
-            Button aScreenshotButton,
-            Stage aCapturedStage
+    private static String getFragmentFrequencyLabel(FragmentDataModel aFragment, DecimalFormat aDecimalFormat) {
+        //note: we could make it configurable to use the molecule freq. or fragment freq.
+        return aFragment.getMoleculeFrequency()
+                + " ("
+                // getMoleculePercentage() returns a decimal fraction (e.g. 0.25 for 25%),
+                // so multiply by 100 to convert it to a percentage value for display
+                + aDecimalFormat.format(aFragment.getMoleculePercentage() * 100)
+                + "%)";
+    }
+    //
+    /**
+     * Writes an image file of the overview in a background daemon thread, so that depiction, encoding and disk I/O
+     * do not block the JavaFX application thread. The given button is disabled while the file is written. On
+     * success, an information alert with the file path is shown; on failure, the exception is logged and an
+     * exception alert is shown. Both alerts take their texts from the message keys with the given prefix.
+     * <p>
+     *     The callbacks run on the JavaFX application thread. They use the button and stage captured here, not the
+     *     fields, because {@code clearGUICachesAtClosing()} nulls {@code this.overviewView} and
+     *     {@code this.overviewViewStage} when the window is closed during the write; the button is only re-enabled
+     *     if the window is still showing.
+     * </p>
+     *
+     * @param aDestinationFile the file to write to
+     * @param aWriter writes the image to the given file; called on the background thread
+     * @param aButton the button that started the export, disabled until the write ends
+     * @param aMessageKeyPrefix prefix of the message keys of the export, e.g. "OverviewView.svgButton"
+     */
+    private void startImageWriteThread(
+            File aDestinationFile,
+            ImageFileWriter aWriter,
+            Button aButton,
+            String aMessageKeyPrefix
     ) {
+        final Stage tmpCapturedStage = this.overviewViewStage;
         Task<Void> tmpWriteTask = new Task<>() {
             @Override
-            protected Void call() throws IOException {
-                ImageIO.write(SwingFXUtils.fromFXImage(aWritableImageSnapshot, null), "png", aDestinationPNGFile);
+            protected Void call() throws Exception {
+                aWriter.write(aDestinationFile);
                 return null;
             }
         };
-        // setOnSucceeded / setOnFailed are dispatched back on the JavaFX application thread by the framework
         tmpWriteTask.setOnSucceeded(workerStateEvent -> {
-            // Guard: the overview window may have been closed while the write was running
-            if (aCapturedStage != null && aCapturedStage.isShowing()) {
-                aScreenshotButton.setDisable(false);
+            if (tmpCapturedStage != null && tmpCapturedStage.isShowing()) {
+                aButton.setDisable(false);
             }
-            // this can run on the main stage if the overview window is closed
             //note: we cannot report this via the status bar because the MainViewController alone can update it
             GuiUtil.guiMessageAlert(
                     Alert.AlertType.INFORMATION,
-                    Message.get("OverviewView.screenshotButton.success.title"),
-                    Message.get("OverviewView.screenshotButton.success.header"),
-                    aDestinationPNGFile.getAbsolutePath()
+                    Message.get(aMessageKeyPrefix + ".success.title"),
+                    Message.get(aMessageKeyPrefix + ".success.header"),
+                    aDestinationFile.getAbsolutePath()
             );
         });
         tmpWriteTask.setOnFailed(workerStateEvent -> {
-            // Always log the failure, regardless of whether the window is still open
             Throwable tmpCause = tmpWriteTask.getException();
             OverviewViewController.LOGGER.log(Level.SEVERE, tmpCause.toString(), tmpCause);
-            // Guard: only touch UI elements if the overview window is still showing
-            if (aCapturedStage != null && aCapturedStage.isShowing()) {
-                aScreenshotButton.setDisable(false);
+            if (tmpCapturedStage != null && tmpCapturedStage.isShowing()) {
+                aButton.setDisable(false);
             }
             Exception tmpException = (tmpCause instanceof Exception anException)
                     ? anException : new RuntimeException(tmpCause);
-            // this can run on the main stage if the overview window is closed
             GuiUtil.guiExceptionAlert(
-                    Message.get("OverviewView.screenshotButton.error.title"),
-                    Message.get("OverviewView.screenshotButton.error.header"),
-                    Message.get("OverviewView.screenshotButton.error.text"),
+                    Message.get(aMessageKeyPrefix + ".error.title"),
+                    Message.get(aMessageKeyPrefix + ".error.header"),
+                    Message.get(aMessageKeyPrefix + ".error.text"),
                     tmpException
             );
         });
-        Thread tmpWriteThread = new Thread(tmpWriteTask, "OverviewView-ScreenshotWrite");
+        // Disable the button while the write is in progress to prevent duplicate saves
+        aButton.setDisable(true);
+        Thread tmpWriteThread = new Thread(tmpWriteTask, "OverviewView-ImageWrite");
         tmpWriteThread.setDaemon(true);
-        return tmpWriteThread;
+        tmpWriteThread.start();
     }
     //
     /**
@@ -993,14 +1006,8 @@ public class OverviewViewController implements IViewToolController {
                                 final Node tmpFinalContentNode;
                                 if (!(tmpIterator == 0 && this.withFirstStructureHighlight)) {
                                     if (this.dataSource == DataSources.FRAGMENTS_TAB && tmpMoleculeDataModel instanceof FragmentDataModel tmpFragment) {
-                                        String tmpFrequencyLabel =
-                                                //note: we could make it configurable to use the molecule freq. or fragment freq.
-                                                tmpFragment.getMoleculeFrequency()
-                                                        + " ("
-                                                        // getMoleculePercentage() returns a decimal fraction (e.g. 0.25 for 25%),
-                                                        // so multiply by 100 to convert it to a percentage value for display
-                                                        + tmpDecimalFormat.format(tmpFragment.getMoleculePercentage() * 100)
-                                                        + "%)";
+                                        String tmpFrequencyLabel = OverviewViewController.getFragmentFrequencyLabel(
+                                                tmpFragment, tmpDecimalFormat);
                                         if (tmpImageWidth <= tmpFontMetrics.stringWidth(tmpFrequencyLabel)) {
                                             tmpFrequencyLabel = tmpFragment.getMoleculeFrequency() + " (...)";
                                         }
@@ -1361,4 +1368,18 @@ public class OverviewViewController implements IViewToolController {
     }
     //
     //</editor-fold>
+    //
+    /**
+     * Writes an image to a file; used to run the writing of overview images in the background.
+     */
+    @FunctionalInterface
+    private interface ImageFileWriter {
+        /**
+         * Writes the image to the given file.
+         *
+         * @param aFile the file to write to
+         * @throws Exception if the image cannot be created or written
+         */
+        void write(File aFile) throws Exception;
+    }
 }
