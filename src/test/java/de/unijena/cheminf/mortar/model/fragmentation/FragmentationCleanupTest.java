@@ -25,6 +25,7 @@
 
 package de.unijena.cheminf.mortar.model.fragmentation;
 
+import de.unijena.cheminf.mortar.model.data.FragmentDataModel;
 import de.unijena.cheminf.mortar.model.data.MoleculeDataModel;
 import de.unijena.cheminf.mortar.model.fragmentation.algorithm.ErtlFunctionalGroupsFinderFragmenter;
 import de.unijena.cheminf.mortar.model.fragmentation.algorithm.IMoleculeFragmenter;
@@ -34,13 +35,15 @@ import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
 
 /**
  * Test class for the cleanup of fragmentation results that is done when both result tabs of a fragmentation are
- * closed, i.e. {@link MoleculeDataModel#clearFragmentsForFragmentation(String)} and
- * {@link FragmentationService#clearFragmentation(String)}.
+ * closed, i.e. {@link FragmentationService#clearFragmentationsNotDisplayedAnymore(Set, Set, List, Map)}.
  *
  * @author Jonas Schaub
  */
@@ -69,7 +72,7 @@ class FragmentationCleanupTest {
         for (MoleculeDataModel tmpMolecule : tmpMolecules) {
             Assertions.assertTrue(tmpMolecule.hasMoleculeUndergoneSpecificFragmentation(tmpFragmentationName));
         }
-        FragmentationCleanupTest.clearFragmentation(tmpService, tmpMolecules, tmpFragmentationName);
+        tmpService.clearFragmentationsNotDisplayedAnymore(Set.of(tmpFragmentationName), Set.of(), tmpMolecules, new HashMap<>());
         Assertions.assertNull(tmpService.getFragments());
         for (MoleculeDataModel tmpMolecule : tmpMolecules) {
             Assertions.assertFalse(tmpMolecule.hasMoleculeUndergoneSpecificFragmentation(tmpFragmentationName));
@@ -95,7 +98,8 @@ class FragmentationCleanupTest {
         tmpService.startSingleFragmentation(tmpMolecules, 1, false);
         String tmpSecondFragmentationName = tmpService.getCurrentFragmentationName();
         Assertions.assertNotEquals(tmpFirstFragmentationName, tmpSecondFragmentationName);
-        FragmentationCleanupTest.clearFragmentation(tmpService, tmpMolecules, tmpFirstFragmentationName);
+        tmpService.clearFragmentationsNotDisplayedAnymore(Set.of(tmpFirstFragmentationName),
+                Set.of(tmpSecondFragmentationName), tmpMolecules, new HashMap<>());
         Assertions.assertNotNull(tmpService.getFragments());
         Assertions.assertFalse(tmpService.getFragments().isEmpty());
         Assertions.assertEquals(tmpSecondFragmentationName, tmpService.getCurrentFragmentationName());
@@ -108,22 +112,39 @@ class FragmentationCleanupTest {
     }
     //
     /**
-     * Cleans up the results of the fragmentation with the given name like MainViewController does when both result
-     * tabs of the fragmentation are closed.
+     * Closes the two result tabs of a fragmentation one after the other while another fragmentation stays open. The
+     * results must be kept as long as one of the tabs is open and be removed everywhere, including the map of fragment
+     * lists, when the last one is closed. The other fragmentation must not be affected.
      *
-     * @param aService the service that ran the fragmentation
-     * @param aMoleculeList the fragmented molecules
-     * @param aFragmentationName the name of the fragmentation to clean up
+     * @throws Exception if anything goes wrong
      */
-    private static void clearFragmentation(
-            FragmentationService aService,
-            List<MoleculeDataModel> aMoleculeList,
-            String aFragmentationName
-    ) {
-        for (MoleculeDataModel tmpMolecule : aMoleculeList) {
-            tmpMolecule.clearFragmentsForFragmentation(aFragmentationName);
+    @Test
+    void clearOnlyWhenNoResultTabIsLeftTest() throws Exception {
+        FragmentationService tmpService = FragmentationCleanupTest.createServiceWithErtlFragmenter();
+        List<MoleculeDataModel> tmpMolecules = FragmentationCleanupTest.createMolecules();
+        Map<String, List<FragmentDataModel>> tmpFragmentsMap = new HashMap<>();
+        tmpService.startSingleFragmentation(tmpMolecules, 1, false);
+        String tmpFirstFragmentationName = tmpService.getCurrentFragmentationName();
+        tmpFragmentsMap.put(tmpFirstFragmentationName, List.copyOf(tmpService.getFragments().values()));
+        tmpService.startSingleFragmentation(tmpMolecules, 1, false);
+        String tmpSecondFragmentationName = tmpService.getCurrentFragmentationName();
+        tmpFragmentsMap.put(tmpSecondFragmentationName, List.copyOf(tmpService.getFragments().values()));
+        //first tab of the pair closed, the other one is still open
+        tmpService.clearFragmentationsNotDisplayedAnymore(Set.of(tmpFirstFragmentationName),
+                Set.of(tmpFirstFragmentationName, tmpSecondFragmentationName), tmpMolecules, tmpFragmentsMap);
+        Assertions.assertEquals(Set.of(tmpFirstFragmentationName, tmpSecondFragmentationName), tmpFragmentsMap.keySet());
+        for (MoleculeDataModel tmpMolecule : tmpMolecules) {
+            Assertions.assertTrue(tmpMolecule.hasMoleculeUndergoneSpecificFragmentation(tmpFirstFragmentationName));
         }
-        aService.clearFragmentation(aFragmentationName);
+        //second tab of the pair closed, too
+        tmpService.clearFragmentationsNotDisplayedAnymore(Set.of(tmpFirstFragmentationName),
+                Set.of(tmpSecondFragmentationName), tmpMolecules, tmpFragmentsMap);
+        Assertions.assertEquals(Set.of(tmpSecondFragmentationName), tmpFragmentsMap.keySet());
+        for (MoleculeDataModel tmpMolecule : tmpMolecules) {
+            Assertions.assertFalse(tmpMolecule.hasMoleculeUndergoneSpecificFragmentation(tmpFirstFragmentationName));
+            Assertions.assertTrue(tmpMolecule.hasMoleculeUndergoneSpecificFragmentation(tmpSecondFragmentationName));
+        }
+        Assertions.assertNotNull(tmpService.getFragments());
     }
     //
     /**

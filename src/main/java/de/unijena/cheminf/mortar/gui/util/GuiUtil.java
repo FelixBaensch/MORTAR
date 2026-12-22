@@ -481,7 +481,8 @@ public class GuiUtil {
     /**
      * Method that creates an Integer filter to prevent the entry of unwanted
      * characters such as Strings or special characters and also 0 for first entry if specified.
-     * If zero is not allowed, no text starting with 0 is accepted, since e.g. "00" would also be parsed to 0.
+     * If zero is not allowed, leading zeros are removed from the text, e.g. "05" turns into "5" when the first digit of
+     * "105" is deleted, and changes that would only leave zeros, e.g. "0" or "00", are rejected.
      *
      * @param anIsZeroIncluded true if zero should be allowed as value (text: "0")
      * @return GUI input filter for positive integer values
@@ -489,13 +490,24 @@ public class GuiUtil {
     public static UnaryOperator<TextFormatter.Change> getPositiveIntegerFilter(boolean anIsZeroIncluded) {
         return c -> {
             String tmpText = c.getControlNewText();
-            if (tmpText.startsWith("0") && !anIsZeroIncluded) {
+            if (!GuiUtil.getPositiveIntegerInclZeroPattern().matcher(tmpText).matches()) {
                 return null;
             }
-            if (GuiUtil.getPositiveIntegerInclZeroPattern().matcher(tmpText).matches()) {
+            if (anIsZeroIncluded || !tmpText.startsWith("0")) {
                 return c;
             }
-            return null;
+            String tmpTextWithoutLeadingZeros = tmpText.replaceFirst("^0+", "");
+            if (tmpTextWithoutLeadingZeros.isEmpty()) {
+                return null;
+            }
+            //replacing the whole text and moving the caret and selection along with the remaining digits
+            int tmpNumberOfLeadingZeros = tmpText.length() - tmpTextWithoutLeadingZeros.length();
+            int tmpAnchor = Math.max(0, c.getAnchor() - tmpNumberOfLeadingZeros);
+            int tmpCaretPosition = Math.max(0, c.getCaretPosition() - tmpNumberOfLeadingZeros);
+            c.setRange(0, c.getControlText().length());
+            c.setText(tmpTextWithoutLeadingZeros);
+            c.selectRange(tmpAnchor, tmpCaretPosition);
+            return c;
         };
     }
     //

@@ -691,15 +691,6 @@ public class MainViewController {
             return;
         }
         List<FragmentDataModel> tmpFragmentsList = new ArrayList<>(this.mapOfFragmentDataModelLists.get(tmpFragmentationName));
-        if (tmpFragmentsList.isEmpty()) {
-            GuiUtil.guiMessageAlert(
-                    Alert.AlertType.INFORMATION,
-                    Message.get("Exporter.MessageAlert.NoDataAvailable.title"),
-                    Message.get("Exporter.MessageAlert.NoDataAvailable.header"),
-                    null
-            );
-            return;
-        }
         switch (anExportType) {
             case Exporter.ExportTypes.ITEM_CSV_FILE, Exporter.ExportTypes.ITEM_PDF_FILE:
                 if (this.moleculeDataModelList == null || this.moleculeDataModelList.isEmpty()) {
@@ -745,7 +736,7 @@ public class MainViewController {
         }
         //reassigned because variable needs to be effectively final to be used in the inner classes below
         boolean tmpGenerate2dAtomCoordinatesFinal = tmpGenerate2dAtomCoordinates;
-        this.exportTask = new Task<>() {
+        Task<List<String>> tmpExportTask = new Task<>() {
             @Override
             protected List<String> call() throws Exception {
                 return switch (anExportType) {
@@ -806,10 +797,11 @@ public class MainViewController {
                 };
             }
         };
-        this.exportTask.setOnSucceeded(event -> {
+        this.exportTask = tmpExportTask;
+        tmpExportTask.setOnSucceeded(event -> {
             this.isExportRunningProperty.setValue(false);
             this.updateStatusBar(this.exporterThread, Message.get("Status.finished"));
-            List<String> tmpFailedExportFragments = this.exportTask.getValue();
+            List<String> tmpFailedExportFragments = tmpExportTask.getValue();
             this.releaseExportTask(event.getSource());
             if (tmpFailedExportFragments == null) {
                 GuiUtil.guiMessageAlert(Alert.AlertType.WARNING,
@@ -833,13 +825,13 @@ public class MainViewController {
                 );
             }
         });
-        this.exportTask.setOnCancelled(event -> {
+        tmpExportTask.setOnCancelled(event -> {
             this.isExportRunningProperty.setValue(false);
             MainViewController.LOGGER.log(Level.SEVERE, "Export canceled");
             this.updateStatusBar(this.exporterThread, Message.get("Status.canceled"));
             this.releaseExportTask(event.getSource());
         });
-        this.exportTask.setOnFailed(event -> {
+        tmpExportTask.setOnFailed(event -> {
             this.isExportRunningProperty.setValue(false);
             MainViewController.LOGGER.log(Level.WARNING, event.getSource().getException().toString(), event.getSource().getException());
             this.updateStatusBar(this.exporterThread, Message.get("Status.failed"));
@@ -850,7 +842,7 @@ public class MainViewController {
                     Message.get("Exporter.FragmentsTab.ExportNotPossible.header"),
                     null);
         });
-        this.exporterThread = new Thread(this.exportTask);
+        this.exporterThread = new Thread(tmpExportTask);
         this.exporterThread.setName(ThreadType.EXPORT_THREAD.getThreadName());
         this.exporterThread.setUncaughtExceptionHandler(LogUtil.getUncaughtExceptionHandler());
         this.exporterThread.setDaemon(false);
@@ -1459,45 +1451,22 @@ public class MainViewController {
         if (tmpRemovedFragmentationNames.isEmpty()) {
             return;
         }
-        for (String tmpFragmentationName : tmpRemovedFragmentationNames) {
-            if (!this.hasFragmentationResultTab(tmpFragmentationName)) {
-                this.cleanupFragmentationData(tmpFragmentationName);
+        Set<String> tmpDisplayedFragmentationNames = new HashSet<>();
+        for (Tab tmpTab : this.mainTabPane.getTabs()) {
+            if (tmpTab instanceof FragmentationResultTabView tmpResultTab) {
+                tmpDisplayedFragmentationNames.add(tmpResultTab.getFragmentationNameOutOfTitle());
             }
         }
-        if (!this.hasFragmentationResultTab(null)) {
+        this.fragmentationService.clearFragmentationsNotDisplayedAnymore(
+                tmpRemovedFragmentationNames,
+                tmpDisplayedFragmentationNames,
+                this.moleculeDataModelList,
+                this.mapOfFragmentDataModelLists
+        );
+        if (tmpDisplayedFragmentationNames.isEmpty()) {
             this.mainView.getMainMenuBar().getExportMenu().setDisable(true);
             this.mainView.getMainMenuBar().getHistogramViewerMenuItem().setDisable(true);
         }
-    }
-    //
-    /**
-     * Checks whether the main tab pane holds a fragmentation result tab of the fragmentation with the given name.
-     *
-     * @param aFragmentationName the name of the fragmentation; null to check for a result tab of any fragmentation
-     * @return true if such a tab is open, false otherwise
-     */
-    private boolean hasFragmentationResultTab(String aFragmentationName) {
-        for (Tab tmpTab : this.mainTabPane.getTabs()) {
-            if (tmpTab instanceof FragmentationResultTabView tmpResultTab
-                    && (aFragmentationName == null || aFragmentationName.equals(tmpResultTab.getFragmentationNameOutOfTitle()))) {
-                return true;
-            }
-        }
-        return false;
-    }
-    //
-    /**
-     * Performs a cleanup of the data of the fragmentation with the given name so the contents of the fragmentation
-     * result can be garbage-collected. This must only be done when no tab of this fragmentation is open anymore.
-     *
-     * @param aFragmentationName the name of the fragmentation whose data needs to be cleaned up
-     */
-    private void cleanupFragmentationData(String aFragmentationName) {
-        for (MoleculeDataModel tmpMoleculeDataModel : this.moleculeDataModelList) {
-            tmpMoleculeDataModel.clearFragmentsForFragmentation(aFragmentationName);
-        }
-        this.mapOfFragmentDataModelLists.remove(aFragmentationName);
-        this.fragmentationService.clearFragmentation(aFragmentationName);
     }
     //
     /**

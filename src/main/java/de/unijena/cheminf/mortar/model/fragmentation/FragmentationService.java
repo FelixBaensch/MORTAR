@@ -892,6 +892,34 @@ public class FragmentationService {
             this.fragments = null;
         }
     }
+    //
+    /**
+     * Clears the results of those of the given fragmentations that are not displayed anymore, so their fragments can be
+     * garbage-collected. The fragments of a fragmentation are shared by its fragments tab and its items tab, so the
+     * results of a fragmentation that is still displayed in one of them are kept.
+     *
+     * @param aClosedFragmentationNames names of the fragmentations of which at least one result tab has been closed
+     * @param aDisplayedFragmentationNames names of all fragmentations that still have at least one open result tab
+     * @param aMoleculeList the molecules whose references to the fragments should be cleared
+     * @param aFragmentsMap map of fragmentation names to fragment lists from which the cleared fragmentations are removed
+     */
+    public void clearFragmentationsNotDisplayedAnymore(
+            Set<String> aClosedFragmentationNames,
+            Set<String> aDisplayedFragmentationNames,
+            List<MoleculeDataModel> aMoleculeList,
+            Map<String, ? extends List<FragmentDataModel>> aFragmentsMap
+    ) {
+        for (String tmpFragmentationName : aClosedFragmentationNames) {
+            if (aDisplayedFragmentationNames.contains(tmpFragmentationName)) {
+                continue;
+            }
+            for (MoleculeDataModel tmpMoleculeDataModel : aMoleculeList) {
+                tmpMoleculeDataModel.clearFragmentsForFragmentation(tmpFragmentationName);
+            }
+            aFragmentsMap.remove(tmpFragmentationName);
+            this.clearFragmentation(tmpFragmentationName);
+        }
+    }
     //</editor-fold>
     //
     //<editor-fold desc="public properties" defaultstate="collapsed">

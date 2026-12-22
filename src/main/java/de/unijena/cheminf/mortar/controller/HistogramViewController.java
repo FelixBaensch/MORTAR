@@ -696,6 +696,52 @@ public class HistogramViewController implements IViewToolController {
     }
     //
     /**
+     * Updates the displayed fragments number setting with the content of the (not empty) text field, but only if the
+     * user has changed it. The text field shows at most the number of fragments of the currently displayed
+     * fragmentation, see {@link #getNumberOfFragmentsToDisplay()}, so taking over an unchanged value could permanently
+     * lower the setting for all fragmentations displayed afterwards. If the number exceeds the number of available
+     * fragments, a warning is shown and neither the setting nor the text field are changed. A 0 is treated like an empty
+     * text field, i.e. the setting is reset to default.
+     *
+     * @return true if the number in the text field can be displayed, false if it is too high
+     */
+    private boolean applyDisplayedFragmentsNumberFromTextField() {
+        int tmpDisplayedFragmentsNumber = Integer.parseInt(this.histogramView.getDisplayedFragmentsNumberTextFieldContent());
+        if (tmpDisplayedFragmentsNumber > this.fragmentListCopy.size()) {
+            GuiUtil.guiMessageAlert(Alert.AlertType.WARNING, Message.get("HistogramViewController.HistogramGeneralRefreshWarning.Title"),
+                    Message.get("HistogramViewController.HistogramFrequencyRefreshWarning.Header"),
+                    Message.get("HistogramViewController.HistogramFrequencyRefreshWarning.Content"));
+            return false;
+        }
+        //note: the input filter rejects 0, but an emptied text field turns into "0" when it loses the focus, e.g. by clicking
+        // the apply button, because its value is then committed and the string converter turns an empty string into 0
+        if (tmpDisplayedFragmentsNumber < 1) {
+            this.displayedFragmentsNumberSetting.set(HistogramViewController.DEFAULT_NUMBER_OF_DISPLAYED_FRAGMENTS);
+            this.histogramView.getDisplayedFragmentsNumberTextField().setText(String.valueOf(this.getNumberOfFragmentsToDisplay()));
+            return true;
+        }
+        if (tmpDisplayedFragmentsNumber != this.getNumberOfFragmentsToDisplay()) {
+            this.displayedFragmentsNumberSetting.set(tmpDisplayedFragmentsNumber);
+        }
+        return true;
+    }
+    //
+    /**
+     * Updates the maximum SMILES length setting with the content of the (not empty) text field. A 0 is treated like an
+     * empty text field, i.e. the setting is reset to default.
+     */
+    private void applyMaximumSMILESLengthFromTextField() {
+        int tmpMaximumSMILESLength = Integer.parseInt(this.histogramView.getMaximumSMILESLengthTextFieldContent());
+        //note: an emptied text field turns into "0" when it loses the focus, see applyDisplayedFragmentsNumberFromTextField()
+        if (tmpMaximumSMILESLength < 1) {
+            this.maximumSMILESLengthSetting.set(HistogramViewController.DEFAULT_MAX_SMILES_LENGTH);
+            this.histogramView.getMaximumSMILESLengthTextField().setText(String.valueOf(this.maximumSMILESLengthSetting.get()));
+            return;
+        }
+        this.maximumSMILESLengthSetting.set(tmpMaximumSMILESLength);
+    }
+    //
+    /**
      * Create a configurable histogram, called once when the view is shown and again whenever the apply button is used.
      * All data is stored in corresponding lists (the x-axis data are either fragment or molecule frequencies).
      * Depending on how aFragmentNumber is chosen, these lists/data are adjusted.
@@ -892,15 +938,12 @@ public class HistogramViewController implements IViewToolController {
         this.histogramView.getApplyButton().setOnAction(event -> {
             //if both text fields are empty, "apply" is disabled, see above
             // but if only one text field is empty, it is reset to default here along with its tied setting property
+            //if the displayed fragments number is too high, nothing is applied at all; the user is informed about this and
+            // has to correct the number
             if (this.histogramView.getMaximumSMILESLengthTextFieldContent().isEmpty()) {
                 //maximum SMILES length text field is empty -> reset this setting to default and parse displayed
                 // fragments number setting from text field
-                this.displayedFragmentsNumberSetting.set(Integer.parseInt(this.histogramView.getDisplayedFragmentsNumberTextFieldContent()));
-                if (this.displayedFragmentsNumberSetting.get() > this.fragmentListCopy.size()) {
-                    GuiUtil.guiMessageAlert(Alert.AlertType.WARNING, Message.get("HistogramViewController.HistogramGeneralRefreshWarning.Title"),
-                            Message.get("HistogramViewController.HistogramFrequencyRefreshWarning.Header"),
-                            Message.get("HistogramViewController.HistogramFrequencyRefreshWarning.Content"));
-                    //no resets of settings or text field content, the user has to take care of that
+                if (!this.applyDisplayedFragmentsNumberFromTextField()) {
                     return;
                 }
                 this.maximumSMILESLengthSetting.set(HistogramViewController.DEFAULT_MAX_SMILES_LENGTH);
@@ -908,26 +951,15 @@ public class HistogramViewController implements IViewToolController {
             } else if (this.histogramView.getDisplayedFragmentsNumberTextFieldContent().isEmpty()) {
                 //displayed fragments nr text field is empty -> reset this setting to default and parse maximum SMILES length
                 // setting from text field
-                this.maximumSMILESLengthSetting.set(Integer.parseInt(this.histogramView.getMaximumSMILESLengthTextFieldContent()));
+                this.applyMaximumSMILESLengthFromTextField();
                 this.displayedFragmentsNumberSetting.set(HistogramViewController.DEFAULT_NUMBER_OF_DISPLAYED_FRAGMENTS);
                 this.histogramView.getDisplayedFragmentsNumberTextField().setText(String.valueOf(this.getNumberOfFragmentsToDisplay()));
             } else {
                 //both text fields have values -> parse and check
-                this.displayedFragmentsNumberSetting.set(Integer.parseInt(this.histogramView.getDisplayedFragmentsNumberTextFieldContent()));
-                this.maximumSMILESLengthSetting.set(Integer.parseInt(this.histogramView.getMaximumSMILESLengthTextFieldContent()));
-                if (this.displayedFragmentsNumberSetting.get() > this.fragmentListCopy.size()) {
-                    GuiUtil.guiMessageAlert(Alert.AlertType.WARNING, Message.get("HistogramViewController.HistogramGeneralRefreshWarning.Title"),
-                            Message.get("HistogramViewController.HistogramFrequencyRefreshWarning.Header"),
-                            Message.get("HistogramViewController.HistogramFrequencyRefreshWarning.Content"));
-                    //no resets of settings or text field content, the user has to take care of that
+                if (!this.applyDisplayedFragmentsNumberFromTextField()) {
                     return;
                 }
-            }
-            //a number below 1 is invalid; the input filter of the text field should prevent it, but if it occurs anyway, it
-            // is reset to default like an empty text field
-            if (this.displayedFragmentsNumberSetting.get() < 1) {
-                this.displayedFragmentsNumberSetting.set(HistogramViewController.DEFAULT_NUMBER_OF_DISPLAYED_FRAGMENTS);
-                this.histogramView.getDisplayedFragmentsNumberTextField().setText(String.valueOf(this.getNumberOfFragmentsToDisplay()));
+                this.applyMaximumSMILESLengthFromTextField();
             }
             HistogramViewController.BarWidthOption tmpBarWidthSettingEnumValue = this.getBarWidthOptionEnumConstantFromDisplayName(
                     this.histogramView.getBarWidthsComboBox().getValue());
