@@ -50,8 +50,10 @@ import javafx.event.Event;
 import javafx.event.EventHandler;
 import javafx.scene.Node;
 import javafx.scene.Scene;
+import javafx.scene.SnapshotParameters;
 import javafx.scene.control.Alert;
 import javafx.scene.control.Button;
+import javafx.scene.control.ButtonType;
 import javafx.scene.control.ContextMenu;
 import javafx.scene.control.Label;
 import javafx.scene.control.MenuItem;
@@ -74,6 +76,7 @@ import javafx.scene.layout.Priority;
 import javafx.scene.layout.StackPane;
 import javafx.scene.layout.VBox;
 import javafx.scene.paint.Color;
+import javafx.scene.transform.Transform;
 import javafx.stage.FileChooser;
 import javafx.stage.Modality;
 import javafx.stage.Stage;
@@ -754,13 +757,36 @@ public class OverviewViewController implements IViewToolController {
         }
         if (!tmpFile.getName().toLowerCase(Locale.ROOT).endsWith(Exporter.FileExtension.PNG.toString().toLowerCase(Locale.ROOT))) {
             tmpFile = new File(tmpFile.getAbsolutePath() + Exporter.FileExtension.PNG);
+            // the file chooser only asked about overwriting the name without extension, so ask again for the new name
+            if (tmpFile.exists() && GuiUtil.guiConfirmationAlert(
+                    Message.get("OverviewView.screenshotButton.overwrite.title"),
+                    Message.get("OverviewView.screenshotButton.overwrite.header"),
+                    tmpFile.getAbsolutePath()) != ButtonType.OK) {
+                return;
+            }
         }
         this.settingsContainer.setRecentDirectoryPathSetting(tmpFile.getParent() + File.separator);
+        // Snapshot must be taken on the FX thread; the resulting WritableImage is then passed to the background task.
+        // It is rendered at the output scale of the screen so that the PNG is as sharp as the grid on HiDPI screens.
+        WritableImage tmpSnapshot;
+        try {
+            SnapshotParameters tmpSnapshotParameters = new SnapshotParameters();
+            tmpSnapshotParameters.setTransform(Transform.scale(
+                    this.overviewViewStage.getOutputScaleX(),
+                    this.overviewViewStage.getOutputScaleY()));
+            tmpSnapshot = this.overviewView.getStructureGridPane().snapshot(tmpSnapshotParameters, null);
+        } catch (RuntimeException | OutOfMemoryError anError) {
+            // taken before the button is disabled, so a failed snapshot cannot leave it disabled
+            OverviewViewController.LOGGER.log(Level.SEVERE, anError.toString(), anError);
+            GuiUtil.guiExceptionAlert(
+                    Message.get("OverviewView.screenshotButton.error.title"),
+                    Message.get("OverviewView.screenshotButton.error.header"),
+                    Message.get("OverviewView.screenshotButton.error.text"),
+                    (anError instanceof Exception anException) ? anException : new RuntimeException(anError));
+            return;
+        }
         // Disable the button while the write is in progress to prevent duplicate saves
         this.overviewView.getScreenshotButton().setDisable(true);
-        // Perform the potentially slow PNG encoding and disk write off the FX thread:
-        // Snapshot must be taken on the FX thread; the resulting WritableImage is then passed to the background task
-        WritableImage tmpSnapshot = this.overviewView.getStructureGridPane().snapshot(null, null);
         // Capture UI references into local finals before handing off to the background task.
         // clearGUICachesAtClosing() nulls this.overviewView and this.overviewViewStage when the
         // window is closed, so the onSucceeded/onFailed callbacks must not dereference those
