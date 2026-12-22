@@ -126,8 +126,8 @@ public class DepictionUtil {
     private static final int FONT_STYLE_FOR_IMAGE_WITH_TEXT = Font.BOLD;
     //
     /**
-     * Margin around SVG depictions as fraction of the smaller side of the image (or grid cell); the CDK default margin
-     * lets fill to fit depictions touch the image border.
+     * Margin around single structure SVG depictions as fraction of the smaller side of the image; the CDK default
+     * margin lets fill to fit depictions touch the image border.
      */
     private static final double SVG_MARGIN_FRACTION = 0.05;
     //</editor-fold>
@@ -625,23 +625,20 @@ public class DepictionUtil {
     /**
      * Creates and returns an SVG document of the given AtomContainers drawn as a grid with the given number of
      * columns, an opaque white background and the same bond length in all structures. The number of rows follows
-     * from the number of structures. Each structure gets the title at the same position in the given title list
-     * below it; an empty title draws no title. The given AtomContainers are not changed, titles are set on clones.
+     * from the number of structures, the image size from the structures (it is a vector image, so it can be scaled
+     * freely). Each structure gets the title at the same position in the given title list below it; an empty title
+     * draws no title. The given AtomContainers are not changed, titles are set on clones.
      *
      * @param anAtomContainerList IAtomContainer list; the molecules to depict
      * @param aTitleList titles of the molecules, same size as anAtomContainerList
      * @param aColumnCount number of grid columns, at least 1
-     * @param aCellWidth width of one grid cell in pixels
-     * @param aCellHeight height of one grid cell in pixels
      * @return SVG document of the grid as string
      * @throws CDKException if a depiction cannot be generated
      */
     public static String depictSvgGrid(
             List<IAtomContainer> anAtomContainerList,
             List<String> aTitleList,
-            int aColumnCount,
-            double aCellWidth,
-            double aCellHeight
+            int aColumnCount
     ) throws CDKException {
         Objects.requireNonNull(anAtomContainerList, "anAtomContainerList is null.");
         Objects.requireNonNull(aTitleList, "aTitleList is null.");
@@ -670,10 +667,9 @@ public class DepictionUtil {
             tmpHasTitles |= !tmpTitle.isEmpty();
             tmpTitledAtomContainerList.add(tmpClone);
         }
-        //fill to fit scales the whole grid, so all structures keep the same bond length
+        //no fixed size and no fill to fit, because CDK then scales each grid cell on its own and the bond lengths differ
         DepictionGenerator tmpGenerator = DepictionUtil.createDepictionGenerator(
-                1.0, aCellWidth * tmpColumnCount, aCellHeight * tmpRowCount, true, true)
-                .withMargin(DepictionUtil.SVG_MARGIN_FRACTION * Math.min(aCellWidth, aCellHeight));
+                1.0, DepictionGenerator.AUTOMATIC, DepictionGenerator.AUTOMATIC, false, true);
         if (tmpHasTitles) {
             //CDK draws titles in red by default; black like the frequency labels in the overview
             tmpGenerator = tmpGenerator.withMolTitle().withTitleColor(Color.BLACK);

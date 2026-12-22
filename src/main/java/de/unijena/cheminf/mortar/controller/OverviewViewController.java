@@ -789,8 +789,7 @@ public class OverviewViewController implements IViewToolController {
                             tmpTitleList.add(Message.get("OverviewView.ErrorLabel.text"));
                         }
                     }
-                    String tmpSvg = DepictionUtil.depictSvgGrid(tmpAtomContainerList, tmpTitleList, tmpColumnCount,
-                            BasicDefinitions.DEFAULT_IMAGE_WIDTH_DEFAULT, BasicDefinitions.DEFAULT_IMAGE_HEIGHT_DEFAULT);
+                    String tmpSvg = DepictionUtil.depictSvgGrid(tmpAtomContainerList, tmpTitleList, tmpColumnCount);
                     Files.writeString(aFile.toPath(), tmpSvg, StandardCharsets.UTF_8);
                 },
                 this.overviewView.getSvgButton(),

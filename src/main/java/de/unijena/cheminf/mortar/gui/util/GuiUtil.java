@@ -35,6 +35,7 @@ import de.unijena.cheminf.mortar.model.data.FragmentDataModel;
 import de.unijena.cheminf.mortar.model.data.MoleculeDataModel;
 import de.unijena.cheminf.mortar.model.depict.DepictionUtil;
 import de.unijena.cheminf.mortar.model.io.Exporter;
+import de.unijena.cheminf.mortar.model.settings.SettingsContainer;
 import de.unijena.cheminf.mortar.model.util.CollectionUtil;
 import de.unijena.cheminf.mortar.model.util.FileUtil;
 
@@ -120,8 +121,9 @@ public class GuiUtil {
     private static final IConfiguration CONFIGURATION;
     //
     /**
-     * Directory the last structure SVG was saved to in this session; null until the first save. The structure context
-     * menus have no access to the settings container that holds the recent directory of the other exports.
+     * Directory the last structure SVG was saved to in this session; null until the first save, then the dialog opens
+     * in the user's home directory. The structure context menus have no access to the settings container that holds
+     * the recent directory of the other exports.
      */
     private static File structureSvgDirectory = null;
     static {
@@ -613,9 +615,10 @@ public class GuiUtil {
         FileChooser tmpFileChooser = new FileChooser();
         tmpFileChooser.setTitle(Message.get("GuiUtil.saveSvg.fileChooser.title"));
         tmpFileChooser.getExtensionFilters().add(new FileChooser.ExtensionFilter("SVG", "*" + tmpExtension));
-        if (GuiUtil.structureSvgDirectory != null && GuiUtil.structureSvgDirectory.isDirectory()) {
-            tmpFileChooser.setInitialDirectory(GuiUtil.structureSvgDirectory);
-        }
+        //without an initial directory, the dialog would open in the working directory, e.g. the installation folder
+        tmpFileChooser.setInitialDirectory(GuiUtil.structureSvgDirectory != null && GuiUtil.structureSvgDirectory.isDirectory()
+                ? GuiUtil.structureSvgDirectory
+                : new File(SettingsContainer.RECENT_DIRECTORY_PATH_SETTING_DEFAULT));
         String tmpName = aMoleculeDataModel.getName();
         tmpName = (tmpName == null || tmpName.isBlank()) ? "Structure" : FileUtil.replaceIllegalFileNameCharacters(tmpName.trim(), "_");
         tmpFileChooser.setInitialFileName(tmpName + tmpExtension);
