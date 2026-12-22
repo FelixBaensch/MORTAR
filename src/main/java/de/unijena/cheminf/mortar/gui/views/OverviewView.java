@@ -63,6 +63,12 @@ public class OverviewView extends AnchorPane {
      * Width of columns and rows per page label of the overview view.
      */
     public static final double OVERVIEW_VIEW_GRID_CONFIGURATION_LABEL_PREF_WIDTH = 10.0;
+    //
+    /**
+     * Width of the third main grid pane column that holds the screenshot, SVG and close buttons.
+     */
+    public static final double OVERVIEW_VIEW_THIRD_COL_WIDTH = 3 * GuiDefinitions.GUI_BUTTON_WIDTH_VALUE
+            + 2 * GuiDefinitions.GUI_SPACING_VALUE + 2 * GuiDefinitions.GUI_INSETS_VALUE;
     //</editor-fold>
     //
     //<editor-fold desc="private class variables" defaultstate="collapsed">
@@ -103,6 +109,10 @@ public class OverviewView extends AnchorPane {
      * Button to save a screenshot of the structure grid pane.
      */
     private final Button screenshotButton;
+    /**
+     * Button to save the structures of the current page as SVG image.
+     */
+    private final Button svgButton;
     /**
      * Button to close the view.
      */
@@ -175,9 +185,9 @@ public class OverviewView extends AnchorPane {
         this.mainGridPane.getColumnConstraints().add(tmpColCon2);
         ColumnConstraints tmpColCon3 = new ColumnConstraints();
         tmpColCon3.setHgrow(Priority.ALWAYS);
-        tmpColCon3.setMaxWidth(GuiDefinitions.GUI_GRIDPANE_FOR_NODE_ALIGNMENT_THIRD_COL_WIDTH);
-        tmpColCon3.setMinWidth(GuiDefinitions.GUI_GRIDPANE_FOR_NODE_ALIGNMENT_THIRD_COL_WIDTH);
-        tmpColCon3.setPrefWidth(GuiDefinitions.GUI_GRIDPANE_FOR_NODE_ALIGNMENT_THIRD_COL_WIDTH);
+        tmpColCon3.setMaxWidth(OverviewView.OVERVIEW_VIEW_THIRD_COL_WIDTH);
+        tmpColCon3.setMinWidth(OverviewView.OVERVIEW_VIEW_THIRD_COL_WIDTH);
+        tmpColCon3.setPrefWidth(OverviewView.OVERVIEW_VIEW_THIRD_COL_WIDTH);
         tmpColCon3.setHalignment(HPos.RIGHT);
         this.mainGridPane.getColumnConstraints().add(tmpColCon3);
         //
@@ -273,7 +283,7 @@ public class OverviewView extends AnchorPane {
         this.bottomRightHBox.setPadding(new Insets(GuiDefinitions.GUI_INSETS_VALUE, GuiDefinitions.GUI_INSETS_VALUE,
                 GuiDefinitions.GUI_INSETS_VALUE, GuiDefinitions.GUI_INSETS_VALUE));
         this.bottomRightHBox.setSpacing(GuiDefinitions.GUI_SPACING_VALUE);
-        this.bottomRightHBox.setMaxWidth(GuiDefinitions.GUI_GRIDPANE_FOR_NODE_ALIGNMENT_THIRD_COL_WIDTH);
+        this.bottomRightHBox.setMaxWidth(OverviewView.OVERVIEW_VIEW_THIRD_COL_WIDTH);
         this.bottomRightHBox.setAlignment(Pos.CENTER_RIGHT);
         //
         this.closeButton = GuiUtil.getButtonOfStandardSize(Message.get("OverviewView.closeButton.text"));
@@ -282,7 +292,10 @@ public class OverviewView extends AnchorPane {
         this.screenshotButton = GuiUtil.getButtonOfStandardSize(Message.get("OverviewView.screenshotButton.text"));
         this.screenshotButton.setTooltip(GuiUtil.createTooltip(Message.get("OverviewView.screenshotButton.tooltip")));
         //
-        this.bottomRightHBox.getChildren().addAll(this.screenshotButton, this.closeButton);
+        this.svgButton = GuiUtil.getButtonOfStandardSize(Message.get("OverviewView.svgButton.text"));
+        this.svgButton.setTooltip(GuiUtil.createTooltip(Message.get("OverviewView.svgButton.tooltip")));
+        //
+        this.bottomRightHBox.getChildren().addAll(this.screenshotButton, this.svgButton, this.closeButton);
         //
         /*
         initialization of the imageDimensionsBelowLimitVBox that is meant to be shown when the dimensions of the
@@ -427,6 +440,15 @@ public class OverviewView extends AnchorPane {
      */
     public Button getScreenshotButton() {
         return this.screenshotButton;
+    }
+    //
+    /**
+     * Returns the overview view's button for saving the structures of the current page as SVG image.
+     *
+     * @return Button
+     */
+    public Button getSvgButton() {
+        return this.svgButton;
     }
     //
     /**

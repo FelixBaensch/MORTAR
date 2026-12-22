@@ -34,7 +34,10 @@ import de.unijena.cheminf.mortar.message.Message;
 import de.unijena.cheminf.mortar.model.data.FragmentDataModel;
 import de.unijena.cheminf.mortar.model.data.MoleculeDataModel;
 import de.unijena.cheminf.mortar.model.depict.DepictionUtil;
+import de.unijena.cheminf.mortar.model.io.Exporter;
+import de.unijena.cheminf.mortar.model.settings.SettingsContainer;
 import de.unijena.cheminf.mortar.model.util.CollectionUtil;
+import de.unijena.cheminf.mortar.model.util.FileUtil;
 
 import javafx.beans.value.ChangeListener;
 import javafx.geometry.Bounds;
@@ -70,6 +73,7 @@ import javafx.scene.layout.Pane;
 import javafx.scene.layout.Priority;
 import javafx.scene.layout.Region;
 import javafx.scene.layout.StackPane;
+import javafx.stage.FileChooser;
 import javafx.stage.Modality;
 import javafx.stage.Stage;
 import javafx.util.Duration;
@@ -78,12 +82,16 @@ import javafx.util.StringConverter;
 import org.openscience.cdk.exception.CDKException;
 import org.openscience.cdk.interfaces.IAtomContainer;
 
+import java.io.File;
 import java.io.IOException;
 import java.io.PrintWriter;
 import java.io.StringWriter;
 import java.net.URL;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
@@ -120,6 +128,15 @@ public class GuiUtil {
             throw new NullPointerException("Configuration could not be initialized");
         }
     }
+    //</editor-fold>
+    //
+    //<editor-fold desc="private static class variables" defaultstate="collapsed">
+    /**
+     * Directory the last structure SVG was saved to in this session; null before the first save, when the save dialog
+     * opens in the user's home directory. The structure context menus have no access to the settings container that
+     * holds the recent directory of the other exports.
+     */
+    private static File structureSvgDirectory = null;
     //</editor-fold>
     //
     //<editor-fold desc="Private constructor">
@@ -585,6 +602,75 @@ public class GuiUtil {
     }
     //
     /**
+     * Opens a save-file dialog and saves the structure of the given molecule as an SVG file, drawn by CDK as a vector
+     * image of the same size as the images copied to the clipboard. The initial file name is the molecule name. An
+     * error alert is shown if the structure cannot be depicted or the file cannot be written.
+     *
+     * @param aMoleculeDataModel molecule whose structure should be saved
+     * @param anOwnerStage owner stage of the save-file dialog
+     */
+    public static void saveMoleculeStructureAsSvg(MoleculeDataModel aMoleculeDataModel, Stage anOwnerStage) {
+        if (aMoleculeDataModel == null) {
+            return;
+        }
+        String tmpExtension = Exporter.FileExtension.SVG.toString();
+        FileChooser tmpFileChooser = new FileChooser();
+        tmpFileChooser.setTitle(Message.get("GuiUtil.saveSvg.fileChooser.title"));
+        tmpFileChooser.getExtensionFilters().add(new FileChooser.ExtensionFilter("SVG", "*" + tmpExtension));
+        //without an initial directory, the dialog would open in the working directory, e.g. the installation folder
+        tmpFileChooser.setInitialDirectory(GuiUtil.structureSvgDirectory != null && GuiUtil.structureSvgDirectory.isDirectory()
+                ? GuiUtil.structureSvgDirectory
+                : new File(SettingsContainer.RECENT_DIRECTORY_PATH_SETTING_DEFAULT));
+        String tmpName = aMoleculeDataModel.getName();
+        tmpName = (tmpName == null || tmpName.isBlank()) ? "Structure" : FileUtil.replaceIllegalFileNameCharacters(tmpName.trim(), "_");
+        tmpFileChooser.setInitialFileName(tmpName + tmpExtension);
+        File tmpFile = GuiUtil.appendExtensionAndConfirmOverwrite(tmpFileChooser.showSaveDialog(anOwnerStage), tmpExtension);
+        if (tmpFile == null) {
+            return;
+        }
+        GuiUtil.structureSvgDirectory = tmpFile.getParentFile();
+        try {
+            String tmpSvg = DepictionUtil.depictSvg(aMoleculeDataModel.getAtomContainer(),
+                    GuiDefinitions.GUI_COPY_IMAGE_IMAGE_WIDTH,
+                    GuiDefinitions.GUI_COPY_IMAGE_IMAGE_HEIGHT);
+            Files.writeString(tmpFile.toPath(), tmpSvg, StandardCharsets.UTF_8);
+        } catch (CDKException | IOException | RuntimeException anException) {
+            GuiUtil.LOGGER.log(Level.SEVERE, anException.toString(), anException);
+            GuiUtil.guiExceptionAlert(
+                    Message.get("GuiUtil.saveSvg.error.title"),
+                    Message.get("GuiUtil.saveSvg.error.header"),
+                    tmpFile.getAbsolutePath(),
+                    anException);
+        }
+    }
+    //
+    /**
+     * Returns the given file chosen in a save-file dialog with the given extension appended if its name does not end
+     * with it (case-insensitive). The dialog has only asked about overwriting the name without the extension, so if
+     * the extension is appended and that file exists, the user is asked whether to overwrite it.
+     *
+     * @param aFile file chosen in the save-file dialog; null if the dialog was canceled
+     * @param anExtension file extension including the leading dot, e.g. ".svg"
+     * @return the file to write to, or null if the dialog was canceled or the user does not want to overwrite
+     */
+    public static File appendExtensionAndConfirmOverwrite(File aFile, String anExtension) {
+        if (aFile == null) {
+            return null;
+        }
+        if (aFile.getName().toLowerCase(Locale.ROOT).endsWith(anExtension.toLowerCase(Locale.ROOT))) {
+            return aFile;
+        }
+        File tmpFile = new File(aFile.getAbsolutePath() + anExtension);
+        if (tmpFile.exists() && GuiUtil.guiConfirmationAlert(
+                Message.get("GuiUtil.overwriteAlert.title"),
+                Message.get("GuiUtil.overwriteAlert.header"),
+                tmpFile.getAbsolutePath()) != ButtonType.OK) {
+            return null;
+        }
+        return tmpFile;
+    }
+    //
+    /**
      * Copies the unique SMILES of the given molecule to the system clipboard.
      *
      * @param aMoleculeDataModel molecule whose SMILES should be copied
@@ -768,7 +854,7 @@ public class GuiUtil {
      * Creates the harmonised structure context menu items for the given molecule, including the enlarge structure item.
      *
      * @param aMoleculeDataModel molecule the menu items refer to
-     * @param anOwnerStage owner stage of the enlarged structure view
+     * @param anOwnerStage owner stage of the enlarged structure view and the SVG save-file dialog
      * @return list of the structure menu items
      */
     public static List<MenuItem> createStructureMenuItems(MoleculeDataModel aMoleculeDataModel, Stage anOwnerStage) {
@@ -777,10 +863,10 @@ public class GuiUtil {
     //
     /**
      * Creates the harmonised structure context menu items for the given molecule: copy image, copy SMILES,
-     * copy name/ID and enlarge structure.
+     * copy name/ID, save image as SVG and enlarge structure.
      *
      * @param aMoleculeDataModel molecule the menu items refer to
-     * @param anOwnerStage owner stage of the enlarged structure view
+     * @param anOwnerStage owner stage of the enlarged structure view and the SVG save-file dialog
      * @param aWithEnlargeItem whether the separator and the enlarge structure item should be added
      * @return list of the structure menu items
      */
@@ -799,10 +885,13 @@ public class GuiUtil {
         MenuItem tmpCopyNameMenuItem = new MenuItem(Message.get("TableView.contextMenu.copyNameMenuItem"));
         tmpCopyNameMenuItem.setGraphic(GuiUtil.createCopyIconImageView());
         tmpCopyNameMenuItem.setOnAction(anActionEvent -> GuiUtil.copyMoleculeNameToClipboard(aMoleculeDataModel));
+        //saveSvgMenuItem
+        MenuItem tmpSaveSvgMenuItem = new MenuItem(Message.get("TableView.contextMenu.saveSvgMenuItem"));
+        tmpSaveSvgMenuItem.setOnAction(anActionEvent -> GuiUtil.saveMoleculeStructureAsSvg(aMoleculeDataModel, anOwnerStage));
         //enlargedStructureViewMenuItem
         MenuItem tmpEnlargedStructureViewMenuItem = new MenuItem(Message.get("TableView.contextMenu.enlargedStructureViewMenuItem"));
         tmpEnlargedStructureViewMenuItem.setOnAction(anActionEvent -> GuiUtil.showEnlargedStructureView(aMoleculeDataModel, anOwnerStage));
-        List<MenuItem> tmpMenuItems = new ArrayList<>(List.of(tmpCopyImageMenuItem, tmpCopySmilesMenuItem, tmpCopyNameMenuItem));
+        List<MenuItem> tmpMenuItems = new ArrayList<>(List.of(tmpCopyImageMenuItem, tmpCopySmilesMenuItem, tmpCopyNameMenuItem, tmpSaveSvgMenuItem));
         if (aWithEnlargeItem) {
             tmpMenuItems.add(new SeparatorMenuItem());
             tmpMenuItems.add(tmpEnlargedStructureViewMenuItem);
@@ -994,7 +1083,8 @@ public class GuiUtil {
             ));
             tmpEnlargedStructureViewStackPane.getChildren().add(tmpStructureImage);
             //copy items of the structure context menu, without the "Enlarge Structure" item
-            tmpContextMenu.getItems().addAll(GuiUtil.createStructureMenuItems(aMoleculeDataModel, anOwnerStage, false));
+            //the enlarged view blocks its owner, so dialogs opened from its menu need the enlarged view as owner
+            tmpContextMenu.getItems().addAll(GuiUtil.createStructureMenuItems(aMoleculeDataModel, tmpEnlargedStructureViewStage, false));
             //the context menu is registered on the pane so that it also opens on the white area around the structure
             tmpEnlargedStructureViewStackPane.setOnContextMenuRequested(event -> GuiUtil.showContextMenu(tmpContextMenu, tmpEnlargedStructureViewStackPane, event));
             //listener for size changes of the pane to fit the structure depiction to the pane size

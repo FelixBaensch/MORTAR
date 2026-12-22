@@ -41,8 +41,11 @@ import java.awt.Graphics2D;
 import java.awt.image.BufferedImage;
 import java.text.DecimalFormat;
 import java.text.DecimalFormatSymbols;
+import java.util.List;
 import java.util.Locale;
 import java.util.function.IntPredicate;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /**
  * Tests for {@link DepictionUtil}.
@@ -271,6 +274,86 @@ class DepictionUtilTest {
         Image tmpImageWithText = DepictionUtil.depictImageWithText(null, 1.0, 250, 225, "42", false, true);
         Assertions.assertEquals(250, tmpImageWithText.getWidth());
         Assertions.assertEquals(225, tmpImageWithText.getHeight());
+    }
+    //
+    /**
+     * Tests that a single structure SVG is a complete SVG document of the given size in pixels with an opaque white
+     * background.
+     */
+    @Test
+    void testDepictSvg() throws Exception {
+        IAtomContainer tmpAtomContainer = new SmilesParser(SilentChemObjectBuilder.getInstance())
+                .parseSmiles("c1ccccc1CC(=O)O");
+        String tmpSvg = DepictionUtil.depictSvg(tmpAtomContainer, 1500, 1000);
+        Assertions.assertTrue(tmpSvg.contains("<svg"));
+        Assertions.assertTrue(tmpSvg.trim().endsWith("</svg>"));
+        Assertions.assertTrue(tmpSvg.contains("width='1500.0px' height='1000.0px'"));
+        Assertions.assertTrue(tmpSvg.contains("fill='#FFFFFF'"));
+    }
+    //
+    /**
+     * Tests the SVG grid: empty titles draw no title, an empty molecule (used for structures that cannot be depicted)
+     * is accepted, ids are unique although the same molecule is depicted twice, and the given molecules do not get the
+     * titles.
+     */
+    @Test
+    void testDepictSvgGrid() throws Exception {
+        SmilesParser tmpSmilesParser = new SmilesParser(SilentChemObjectBuilder.getInstance());
+        IAtomContainer tmpAcid = tmpSmilesParser.parseSmiles("c1ccccc1CC(=O)O");
+        IAtomContainer tmpPiperidine = tmpSmilesParser.parseSmiles("C1CCNCC1");
+        IAtomContainer tmpEmpty = SilentChemObjectBuilder.getInstance().newAtomContainer();
+        //depicted once before, like a molecule whose atom container is kept, which sets CDK ids on it
+        DepictionUtil.depictSvg(tmpAcid, 250, 250);
+        String tmpSvg = DepictionUtil.depictSvgGrid(
+                List.of(tmpAcid, tmpPiperidine, tmpEmpty, tmpAcid),
+                List.of("12 (3.4%)", "", "Error", "1 (0.1%)"),
+                3);
+        Assertions.assertTrue(tmpSvg.contains("<svg"));
+        Assertions.assertEquals(3, tmpSvg.split("class='title", -1).length - 1);
+        Assertions.assertEquals(1, tmpSvg.split("id='mol1bnd1'", -1).length - 1);
+        Assertions.assertNull(tmpAcid.getTitle());
+        Assertions.assertNull(tmpPiperidine.getTitle());
+    }
+    //
+    /**
+     * Tests that all structures of the SVG grid are drawn with the same bond length, so that small structures like
+     * cyclopropane are not blown up next to large ones. A grid cell is as wide as the widest structure of its column
+     * and as high as the highest of its row, so cyclopropane shares its column with caffeine and its row with
+     * ibuprofen. Compares the longest bond line of each structure; these are single bonds of the same length.
+     */
+    @Test
+    void testDepictSvgGridSameBondLength() throws Exception {
+        SmilesParser tmpSmilesParser = new SmilesParser(SilentChemObjectBuilder.getInstance());
+        List<IAtomContainer> tmpMolecules = List.of(
+                tmpSmilesParser.parseSmiles("C1CC1"),
+                tmpSmilesParser.parseSmiles("CC(C)Cc1ccc(cc1)C(C)C(=O)O"),
+                tmpSmilesParser.parseSmiles("CN1C=NC2=C1C(=O)N(C(=O)N2C)C"),
+                tmpSmilesParser.parseSmiles("CCCCCCCC"));
+        String tmpSvg = DepictionUtil.depictSvgGrid(tmpMolecules, List.of("1", "2", "3", "4"), 2);
+        Pattern tmpLinePattern = Pattern.compile(
+                "<line id='mol(\\d+)bnd\\d+' class='bond' x1='([-.\\d]+)' y1='([-.\\d]+)' x2='([-.\\d]+)' y2='([-.\\d]+)'");
+        Matcher tmpMatcher = tmpLinePattern.matcher(tmpSvg);
+        double[] tmpLongestBond = new double[4];
+        while (tmpMatcher.find()) {
+            int tmpMolIndex = Integer.parseInt(tmpMatcher.group(1)) - 1;
+            double tmpLength = Math.hypot(
+                    Double.parseDouble(tmpMatcher.group(4)) - Double.parseDouble(tmpMatcher.group(2)),
+                    Double.parseDouble(tmpMatcher.group(5)) - Double.parseDouble(tmpMatcher.group(3)));
+            tmpLongestBond[tmpMolIndex] = Math.max(tmpLongestBond[tmpMolIndex], tmpLength);
+        }
+        Assertions.assertTrue(tmpLongestBond[0] > 0);
+        Assertions.assertEquals(tmpLongestBond[0], tmpLongestBond[1], tmpLongestBond[0] * 0.02);
+        Assertions.assertEquals(tmpLongestBond[0], tmpLongestBond[3], tmpLongestBond[0] * 0.02);
+    }
+    //
+    /**
+     * Tests that the SVG grid rejects title lists that do not match the molecules.
+     */
+    @Test
+    void testDepictSvgGridRejectsMismatchedTitles() throws Exception {
+        IAtomContainer tmpAtomContainer = new SmilesParser(SilentChemObjectBuilder.getInstance()).parseSmiles("CCO");
+        Assertions.assertThrows(IllegalArgumentException.class,
+                () -> DepictionUtil.depictSvgGrid(List.of(tmpAtomContainer), List.of(), 1));
     }
     //</editor-fold>
     //
