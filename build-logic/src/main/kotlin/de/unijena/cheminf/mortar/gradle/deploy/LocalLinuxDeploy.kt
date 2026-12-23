@@ -89,7 +89,8 @@ open class LocalLinuxDeploy @Inject constructor(
         val inputDir = DeployUtil.stageJpackageInput(
             File(buildDir, "install${File.separator}$appName${File.separator}lib"),
             File(buildDir, "jpackage${File.separator}input"),
-            "linux"
+            "linux",
+            File(buildDir, "install${File.separator}$appName${File.separator}tutorial")
         )
         require(File(inputDir, jarName).exists()) { "Application jar not found in ${inputDir.absolutePath}: $jarName" }
         // Write the package to the build directory instead of the project root

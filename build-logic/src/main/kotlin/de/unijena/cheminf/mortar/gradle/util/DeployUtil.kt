@@ -260,13 +260,21 @@ object DeployUtil {
      * only the jars needed on the target platform may be in there. The distribution carries the JavaFX natives of
      * every supported platform; like the Windows installer (see LocalWinDeploy), only the target's ones are kept.
      * The directory is emptied first so that jars of earlier runs do not end up in the package.
+     * If given, the tutorial folder is copied as `tutorial/` next to the jars, where the "open tutorial" button of the
+     * about view looks for it.
      *
      * @param aLibDir the lib directory of the installed distribution (build/install/MORTAR/lib)
      * @param aStagingDir the directory to (re)create as jpackage input
      * @param aJavaFxClassifier the JavaFX classifier of the target platform, e.g. "mac", "mac-aarch64" or "linux"
+     * @param aTutorialDir the tutorial folder to package, skipped if null
      * @return the staging directory
      */
-    fun stageJpackageInput(aLibDir: File, aStagingDir: File, aJavaFxClassifier: String): File {
+    fun stageJpackageInput(
+        aLibDir: File,
+        aStagingDir: File,
+        aJavaFxClassifier: String,
+        aTutorialDir: File? = null
+    ): File {
         require(aLibDir.isDirectory) { "Distribution lib directory not found. Run installDist first: ${aLibDir.absolutePath}" }
         if (!aStagingDir.deleteRecursively()) {
             throw RuntimeException("Could not empty the jpackage input directory ${aStagingDir.absolutePath}")
@@ -276,6 +284,10 @@ object DeployUtil {
         }
         copyDir(aLibDir, aStagingDir) { tmpFile ->
             !tmpFile.name.startsWith("javafx-") || tmpFile.name.endsWith("-$aJavaFxClassifier.jar")
+        }
+        if (aTutorialDir != null) {
+            require(aTutorialDir.isDirectory) { "Tutorial folder not found: ${aTutorialDir.absolutePath}" }
+            DeployUtil.copyDir(aTutorialDir, File(aStagingDir, "tutorial"))
         }
         return aStagingDir
     }
