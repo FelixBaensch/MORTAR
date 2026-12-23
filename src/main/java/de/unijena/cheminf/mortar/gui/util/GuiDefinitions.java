@@ -161,6 +161,15 @@ public final class GuiDefinitions {
      */
     public static final double GUI_TOOLTIP_SHOW_DURATION = 10.0;
     /**
+     * Width of all alert dialogs, so that they look consistent; their height adapts to the wrapped text.
+     */
+    public static final double GUI_ALERT_WIDTH = 500.0;
+    /**
+     * Width of alert dialogs with an expandable area (e.g. exception stack traces), which is wider than the standard
+     * alert width so that the long lines in the expandable area stay readable.
+     */
+    public static final double GUI_EXPANDABLE_ALERT_WIDTH = 700.0;
+    /**
      * Width of an image copied to clipboard.
      */
     public static final double GUI_COPY_IMAGE_IMAGE_WIDTH = 1500.0;

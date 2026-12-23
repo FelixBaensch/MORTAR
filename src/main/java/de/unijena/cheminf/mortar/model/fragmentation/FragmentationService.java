@@ -152,7 +152,8 @@ public class FragmentationService {
      */
     private List<String> existingFragmentations;
     /**
-     * Map for fragments.
+     * Map that holds the unique smiles string of every unique fragment as key and the corresponding
+     * {@link FragmentDataModel} instance as value. This field gets overridden on each new fragmentation!
      */
     private Map<String, FragmentDataModel> fragments;
     /**
@@ -876,6 +877,48 @@ public class FragmentationService {
         this.existingFragmentations = new LinkedList<>();
         this.fragments = null;
         this.currentFragmentationName = null;
+    }
+    //
+    /**
+     * Clears all fragments of a specific fragmentation by the name of the fragmentation.
+     * This is only necessary if the fragmentation is the last one that was executed because
+     * the {@link FragmentationService#fragments} get overwritten in each new fragmentation.
+     *
+     * @param aFragmentationName the name of the fragmentation that produced the fragments to delete.
+     */
+    public void clearFragmentation(String aFragmentationName) {
+        this.existingFragmentations.remove(aFragmentationName);
+        if (this.currentFragmentationName != null && this.currentFragmentationName.equals(aFragmentationName)) {
+            this.fragments = null;
+        }
+    }
+    //
+    /**
+     * Clears the results of those of the given fragmentations that are not displayed anymore, so their fragments can be
+     * garbage-collected. The fragments of a fragmentation are shared by its fragments tab and its items tab, so the
+     * results of a fragmentation that is still displayed in one of them are kept.
+     *
+     * @param aClosedFragmentationNames names of the fragmentations of which at least one result tab has been closed
+     * @param aDisplayedFragmentationNames names of all fragmentations that still have at least one open result tab
+     * @param aMoleculeList the molecules whose references to the fragments should be cleared
+     * @param aFragmentsMap map of fragmentation names to fragment lists from which the cleared fragmentations are removed
+     */
+    public void clearFragmentationsNotDisplayedAnymore(
+            Set<String> aClosedFragmentationNames,
+            Set<String> aDisplayedFragmentationNames,
+            List<MoleculeDataModel> aMoleculeList,
+            Map<String, ? extends List<FragmentDataModel>> aFragmentsMap
+    ) {
+        for (String tmpFragmentationName : aClosedFragmentationNames) {
+            if (aDisplayedFragmentationNames.contains(tmpFragmentationName)) {
+                continue;
+            }
+            for (MoleculeDataModel tmpMoleculeDataModel : aMoleculeList) {
+                tmpMoleculeDataModel.clearFragmentsForFragmentation(tmpFragmentationName);
+            }
+            aFragmentsMap.remove(tmpFragmentationName);
+            this.clearFragmentation(tmpFragmentationName);
+        }
     }
     //</editor-fold>
     //

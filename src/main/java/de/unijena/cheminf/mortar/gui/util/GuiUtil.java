@@ -27,6 +27,7 @@ package de.unijena.cheminf.mortar.gui.util;
 
 import de.unijena.cheminf.mortar.configuration.Configuration;
 import de.unijena.cheminf.mortar.configuration.IConfiguration;
+import de.unijena.cheminf.mortar.gui.controls.CustomPaginationSkin;
 import de.unijena.cheminf.mortar.gui.views.FragmentsDataTableView;
 import de.unijena.cheminf.mortar.gui.views.IDataTableView;
 import de.unijena.cheminf.mortar.gui.views.ItemizationDataTableView;
@@ -38,12 +39,15 @@ import de.unijena.cheminf.mortar.model.util.CollectionUtil;
 
 import javafx.beans.value.ChangeListener;
 import javafx.geometry.Bounds;
+import javafx.geometry.Insets;
 import javafx.geometry.Point2D;
+import javafx.geometry.Pos;
 import javafx.scene.Node;
 import javafx.scene.Scene;
 import javafx.scene.control.Alert;
 import javafx.scene.control.Button;
 import javafx.scene.control.ButtonType;
+import javafx.scene.control.CheckBox;
 import javafx.scene.control.ContextMenu;
 import javafx.scene.control.Control;
 import javafx.scene.control.Hyperlink;
@@ -66,10 +70,12 @@ import javafx.scene.input.Clipboard;
 import javafx.scene.input.ClipboardContent;
 import javafx.scene.input.ContextMenuEvent;
 import javafx.scene.layout.GridPane;
+import javafx.scene.layout.HBox;
 import javafx.scene.layout.Pane;
 import javafx.scene.layout.Priority;
 import javafx.scene.layout.Region;
 import javafx.scene.layout.StackPane;
+import javafx.scene.layout.VBox;
 import javafx.stage.Modality;
 import javafx.stage.Stage;
 import javafx.util.Duration;
@@ -122,6 +128,17 @@ public class GuiUtil {
     }
     //</editor-fold>
     //
+    //<editor-fold desc="public records">
+    /**
+     * Small utility type to return the result of a gui confirmation dialogue with a checkbox and the button type
+     * that was pressed.
+     *
+     * @param checkboxChecked true if the checkbox is checked upon closing the window.
+     * @param buttonType the button type that was pressed by the user
+     */
+    public record CheckboxAndButtonResult(boolean checkboxChecked, ButtonType buttonType) {}
+    //</editor-fold>
+    //
     //<editor-fold desc="Private constructor">
     /**
      * Private parameter-less constructor.
@@ -129,6 +146,49 @@ public class GuiUtil {
      */
     private GuiUtil() {
     }
+    //</editor-fold>
+    //
+    //<editor-fold desc="private static methods" defaultstate="collapsed">
+    /**
+     * Creates an alert of the given type with the given title and header text, a dialog pane of the standard alert
+     * width whose height fits its content, and the application icon. The fixed width makes all alerts look
+     * consistent, header and content text are wrapped at it. The content of the alert is not set, this is left to the
+     * calling method. The alert is not shown yet; call {@link Alert#showAndWait()} or {@link Alert#show()} to display
+     * it.
+     *
+     * @param anAlertType the type of the alert that determines its default styling and buttons
+     * @param aTitle the text displayed in the title bar of the alert window
+     * @param aHeaderText the header text displayed above the content area of the alert
+     * @return the created alert
+     * @see GuiDefinitions#GUI_ALERT_WIDTH
+     */
+    private static Alert createAlert(Alert.AlertType anAlertType, String aTitle, String aHeaderText) {
+        Alert tmpAlert = new Alert(anAlertType);
+        tmpAlert.setTitle(aTitle);
+        tmpAlert.setHeaderText(aHeaderText);
+        tmpAlert.getDialogPane().setPrefWidth(GuiDefinitions.GUI_ALERT_WIDTH);
+        tmpAlert.getDialogPane().setMinHeight(Region.USE_PREF_SIZE);
+        tmpAlert.getDialogPane().setMinWidth(Region.USE_PREF_SIZE);
+        Stage tmpAlertStage = (Stage) tmpAlert.getDialogPane().getScene().getWindow();
+        GuiUtil.addLogoIcon(tmpAlertStage);
+        return tmpAlert;
+    }
+    //
+    /**
+     * Creates a horizontal box with the GUI's standard padding and spacing and the given alignment that holds the
+     * given buttons.
+     *
+     * @param anAlignment the alignment of the buttons in the box
+     * @param aButtonArray the buttons to place in the box, in the given order
+     * @return new HBox instance containing the given buttons
+     */
+    private static HBox createButtonBox(Pos anAlignment, Button[] aButtonArray) {
+        HBox tmpBox = new HBox(GuiDefinitions.GUI_SPACING_VALUE, aButtonArray);
+        tmpBox.setPadding(new Insets(GuiDefinitions.GUI_INSETS_VALUE));
+        tmpBox.setAlignment(anAlignment);
+        return tmpBox;
+    }
+    //
     //</editor-fold>
     //
     //<editor-fold desc="public static methods" defaultstate="collapsed">
@@ -143,16 +203,14 @@ public class GuiUtil {
      * @return ButtonType selected by user, options depend on the given alert type (INFORMATION, WARNING, ERROR -> OK,
      * CONFIRMATION -> OK / CANCEL)
      */
-    public static Optional<ButtonType> guiMessageAlert(Alert.AlertType anAlertType, String aTitle, String aHeaderText, String aContentText) {
-        Alert tmpAlert = new Alert(anAlertType);
-        tmpAlert.setTitle(aTitle);
-        tmpAlert.setHeaderText(aHeaderText);
+    public static Optional<ButtonType> guiMessageAlert(
+            Alert.AlertType anAlertType,
+            String aTitle,
+            String aHeaderText,
+            String aContentText
+    ) {
+        Alert tmpAlert = GuiUtil.createAlert(anAlertType, aTitle, aHeaderText);
         tmpAlert.setContentText(aContentText);
-        //tmpAlert.setResizable(true);
-        tmpAlert.getDialogPane().setMinHeight(Region.USE_PREF_SIZE);
-        tmpAlert.getDialogPane().setMinWidth(Region.USE_PREF_SIZE);
-        Stage tmpAlertStage = (Stage) tmpAlert.getDialogPane().getScene().getWindow();
-        GuiUtil.addLogoIcon(tmpAlertStage);
         return tmpAlert.showAndWait();
     }
     //
@@ -171,14 +229,8 @@ public class GuiUtil {
                                                                     String aTitle,
                                                                     String aHeaderText,
                                                                     Hyperlink aHyperlink) {
-        Alert tmpAlert = new Alert(anAlertType);
-        tmpAlert.setTitle(aTitle);
-        tmpAlert.setHeaderText(aHeaderText);
+        Alert tmpAlert = GuiUtil.createAlert(anAlertType, aTitle, aHeaderText);
         tmpAlert.getDialogPane().setContent(aHyperlink);
-        tmpAlert.getDialogPane().setMinHeight(Region.USE_PREF_SIZE);
-        tmpAlert.getDialogPane().setMinWidth(Region.USE_PREF_SIZE);
-        Stage tmpAlertStage = (Stage) tmpAlert.getDialogPane().getScene().getWindow();
-        GuiUtil.addLogoIcon(tmpAlertStage);
         return tmpAlert.showAndWait();
     }
     //
@@ -192,16 +244,39 @@ public class GuiUtil {
      * @return ButtonType selected by user - ButtonType.OK or ButtonType.CANCEL
      */
     public static ButtonType guiConfirmationAlert(String aTitle, String aHeaderText, String aContentText) {
-        Alert tmpAlert = new Alert(Alert.AlertType.CONFIRMATION);
-        //tmpAlert.setResizable(true);
-        tmpAlert.setTitle(aTitle);
-        tmpAlert.setHeaderText(aHeaderText);
+        Alert tmpAlert = GuiUtil.createAlert(Alert.AlertType.CONFIRMATION, aTitle, aHeaderText);
         tmpAlert.setContentText(aContentText);
-        tmpAlert.getDialogPane().setMinHeight(Region.USE_PREF_SIZE);
-        tmpAlert.getDialogPane().setMinWidth(Region.USE_PREF_SIZE);
-        Stage tmpAlertStage = (Stage) tmpAlert.getDialogPane().getScene().getWindow();
-        GuiUtil.addLogoIcon(tmpAlertStage);
         return tmpAlert.showAndWait().orElse(ButtonType.CANCEL);
+    }
+    //
+    /**
+     * Creates and shows confirmation type alert and returns the button selected by user as ButtonType with
+     * an additional checkbox.
+     *
+     * @param aTitle Title of the confirmation alert
+     * @param aHeaderText Header of the confirmation alert
+     * @param aContentText Text that the confirmation alert contains
+     * @param aCheckboxText Explanation to display on the right side of the checkbox
+     * @return a {@link CheckboxAndButtonResult} containing a boolean specifying if the checkbox was marked
+     * and the button type selected by user - ButtonType.OK or ButtonType.CANCEL
+     */
+    public static CheckboxAndButtonResult guiConfirmationAlertWithCheckbox(
+            String aTitle,
+            String aHeaderText,
+            String aContentText,
+            String aCheckboxText
+    ) {
+        Alert tmpAlert = GuiUtil.createAlert(Alert.AlertType.CONFIRMATION, aTitle, aHeaderText);
+        Label tmpContentLabel = new Label(aContentText);
+        tmpContentLabel.setWrapText(true);
+        tmpContentLabel.maxWidthProperty().bind(tmpAlert.getDialogPane().widthProperty().subtract(40));
+        VBox.setVgrow(tmpContentLabel, Priority.ALWAYS);
+        CheckBox tmpCheckBox = new CheckBox(aCheckboxText);
+        VBox tmpContentBox = new VBox(GuiDefinitions.GUI_SPACING_VALUE, tmpContentLabel, tmpCheckBox);
+        tmpContentBox.setFillWidth(true);
+        tmpAlert.getDialogPane().setContent(tmpContentBox);
+        Optional<ButtonType> tmpResult = tmpAlert.showAndWait();
+        return new CheckboxAndButtonResult(tmpCheckBox.isSelected(), tmpResult.orElse(ButtonType.CANCEL));
     }
     //
     /**
@@ -213,16 +288,14 @@ public class GuiUtil {
      * @param aContentText Text that the confirmation alert contains
      * @return ButtonType selected by user - ButtonType.YES, ButtonType.NO, or ButtonType.CANCEL.
      */
-    public static ButtonType guiYesNoCancelConfirmationAlert(String aTitle, String aHeaderText, String aContentText) {
-        Alert tmpAlert = new Alert(Alert.AlertType.CONFIRMATION);
-        tmpAlert.setTitle(aTitle);
-        tmpAlert.setHeaderText(aHeaderText);
+    public static ButtonType guiYesNoCancelConfirmationAlert(
+            String aTitle,
+            String aHeaderText,
+            String aContentText
+    ) {
+        Alert tmpAlert = GuiUtil.createAlert(Alert.AlertType.CONFIRMATION, aTitle, aHeaderText);
         tmpAlert.setContentText(aContentText);
         tmpAlert.getButtonTypes().setAll(ButtonType.YES, ButtonType.NO, ButtonType.CANCEL);
-        tmpAlert.getDialogPane().setMinHeight(Region.USE_PREF_SIZE);
-        tmpAlert.getDialogPane().setMinWidth(Region.USE_PREF_SIZE);
-        Stage tmpAlertStage = (Stage) tmpAlert.getDialogPane().getScene().getWindow();
-        GuiUtil.addLogoIcon(tmpAlertStage);
         return tmpAlert.showAndWait().orElse(ButtonType.CANCEL);
     }
     //
@@ -235,7 +308,12 @@ public class GuiUtil {
      * @param aContentText Text of the alert dialog
      * @param anException exception to report, may be null
      */
-    public static void guiExceptionAlert(String aTitle, String aHeaderText, String aContentText, Exception anException) {
+    public static void guiExceptionAlert(
+            String aTitle,
+            String aHeaderText,
+            String aContentText,
+            Exception anException
+    ) {
         String tmpExceptionString;
         if (Objects.isNull(anException)) {
             tmpExceptionString = "Exception is null.";
@@ -258,11 +336,39 @@ public class GuiUtil {
      * @param aLabelText Text to show above expandable area
      * @param anExpandableString Text to show in expandable area
      */
-    public static void guiExpandableAlert(String aTitle, String aHeaderText, String aContentText, String aLabelText, String anExpandableString) {
+    public static void guiExpandableAlert(
+            String aTitle,
+            String aHeaderText,
+            String aContentText,
+            String aLabelText,
+            String anExpandableString
+    ) {
+        GuiUtil.guiExpandableAlert(Alert.AlertType.ERROR, aTitle, aHeaderText, aContentText, aLabelText, anExpandableString);
+    }
+    //
+    /**
+     * Creates and shows an alert of the given type, which contains the given text in an expandable pane. The alert is
+     * wider than the other alerts so that long lines in the expandable pane stay readable; expanding it only
+     * increases its height.
+     *
+     * @param anAlertType Type of the alert, e.g. warning or error
+     * @param aTitle Title of the alert
+     * @param aHeaderText Header of the alert
+     * @param aContentText Text that the alert contains
+     * @param aLabelText Text to show above expandable area
+     * @param anExpandableString Text to show in expandable area
+     */
+    public static void guiExpandableAlert(
+            Alert.AlertType anAlertType,
+            String aTitle,
+            String aHeaderText,
+            String aContentText,
+            String aLabelText,
+            String anExpandableString
+    ) {
         try {
-            Alert tmpAlert = new Alert(Alert.AlertType.ERROR);
-            tmpAlert.setTitle(aTitle);
-            tmpAlert.setHeaderText(aHeaderText);
+            Alert tmpAlert = GuiUtil.createAlert(anAlertType, aTitle, aHeaderText);
+            tmpAlert.getDialogPane().setPrefWidth(GuiDefinitions.GUI_EXPANDABLE_ALERT_WIDTH);
             tmpAlert.setContentText(aContentText);
             Label tmpLabel = new Label(aLabelText);
             TextArea tmpExpandableTextArea = new TextArea(anExpandableString);
@@ -278,8 +384,6 @@ public class GuiUtil {
             tmpGridPane.add(tmpExpandableTextArea, 0, 1);
             //Add expandable text to the dialog/alert pane
             tmpAlert.getDialogPane().setExpandableContent(tmpGridPane);
-            Stage tmpAlertStage = (Stage) tmpAlert.getDialogPane().getScene().getWindow();
-            GuiUtil.addLogoIcon(tmpAlertStage);
             //Show and wait alert
             tmpAlert.showAndWait();
         } catch(Exception aNewThrownException) {
@@ -377,20 +481,41 @@ public class GuiUtil {
     /**
      * Method that creates an Integer filter to prevent the entry of unwanted
      * characters such as Strings or special characters and also 0 for first entry if specified.
+     * If zero is not allowed, leading zeros are removed from the text, e.g. "05" turns into "5" when the first digit of
+     * "105" is deleted, and entering only zeros, e.g. "0" or "00", is rejected. Zeros that are left after a deletion are
+     * kept, though, e.g. "0" when the first digit of "10" is deleted, so that round numbers can be edited from the front.
+     * Since the text can therefore be 0 temporarily, and since an emptied text field turns into "0" when its value is
+     * committed, a 0 has to be handled where the value of the text field is used.
      *
      * @param anIsZeroIncluded true if zero should be allowed as value (text: "0")
      * @return GUI input filter for positive integer values
      */
     public static UnaryOperator<TextFormatter.Change> getPositiveIntegerFilter(boolean anIsZeroIncluded) {
         return c -> {
-            String tmpText = c.getControlNewText();
-            if (tmpText.equals("0") && !anIsZeroIncluded) {
-                return null;
-            }
-            if (GuiUtil.getPositiveIntegerInclZeroPattern().matcher(tmpText).matches()) {
+            if (!c.isContentChange()) {
+                //only the caret or the selection is changed
                 return c;
             }
-            return null;
+            String tmpText = c.getControlNewText();
+            if (!GuiUtil.getPositiveIntegerInclZeroPattern().matcher(tmpText).matches()) {
+                return null;
+            }
+            if (anIsZeroIncluded || !tmpText.startsWith("0")) {
+                return c;
+            }
+            String tmpTextWithoutLeadingZeros = tmpText.replaceFirst("^0+", "");
+            if (tmpTextWithoutLeadingZeros.isEmpty()) {
+                boolean tmpIsDeletionOnly = c.isDeleted() && !c.isAdded();
+                return tmpIsDeletionOnly ? c : null;
+            }
+            //replacing the whole text and moving the caret and selection along with the remaining digits
+            int tmpNumberOfLeadingZeros = tmpText.length() - tmpTextWithoutLeadingZeros.length();
+            int tmpAnchor = Math.max(0, c.getAnchor() - tmpNumberOfLeadingZeros);
+            int tmpCaretPosition = Math.max(0, c.getCaretPosition() - tmpNumberOfLeadingZeros);
+            c.setRange(0, c.getControlText().length());
+            c.setText(tmpTextWithoutLeadingZeros);
+            c.selectRange(tmpAnchor, tmpCaretPosition);
+            return c;
         };
     }
     //
@@ -952,6 +1077,58 @@ public class GuiUtil {
         tmpTooltip.setWrapText(true);
         tmpTooltip.setShowDuration(Duration.seconds(GuiDefinitions.GUI_TOOLTIP_SHOW_DURATION));
         return tmpTooltip;
+    }
+    //
+    /**
+     * Creates a horizontal box that holds the given buttons aligned to the
+     * left.
+     *
+     * @param aButtonArray the buttons to place in the box, in the given order
+     * @return new HBox instance containing the given buttons
+     */
+    public static HBox createLeftAlignedButtonBox(Button[] aButtonArray) {
+        return GuiUtil.createButtonBox(Pos.CENTER_LEFT, aButtonArray);
+    }
+    //
+    /**
+     * Creates a horizontal box that holds the given buttons aligned to the right.
+     *
+     * @param aButtonArray the buttons to place in the box, in the given order
+     * @return new HBox instance containing the given buttons
+     */
+    public static HBox createRightAlignedButtonBox(Button[] aButtonArray) {
+        HBox tmpBox = GuiUtil.createButtonBox(Pos.CENTER_RIGHT, aButtonArray);
+        tmpBox.setMaxWidth(GuiDefinitions.GUI_GRIDPANE_FOR_NODE_ALIGNMENT_THIRD_COL_WIDTH);
+        return tmpBox;
+    }
+    //
+    /**
+     * Creates a new JavaFX pagination control configured with a suitable page count for the given number
+     * of items taking into account the rows per page setting.
+     *
+     * <p>Also sets the MORTAR custom pagination skin as the skin of the new pagination instance and configures
+     * its growth behavior. The page factory is <strong>NOT</strong> set.
+     *
+     * @param aListSize the number of items to display; must be &gt;= 0
+     * @param aRowsPerPageSetting the rows per page setting; must be &gt; 0
+     *
+     * @return a configured {@link Pagination} control instance; never null
+     *
+     * @throws IllegalArgumentException if aListSize is negative or aRowsPerPageSetting is &lt;= 0
+     */
+    public static Pagination createPaginationWithSuitablePageCount(int aListSize, int aRowsPerPageSetting) {
+        int tmpPageCount = aListSize / aRowsPerPageSetting;
+        if (aListSize % aRowsPerPageSetting > 0) {
+            tmpPageCount++;
+        }
+        if (aListSize == 0) {
+            tmpPageCount = 1;
+        }
+        Pagination tmpPagination = new Pagination(tmpPageCount, 0);
+        tmpPagination.setSkin(new CustomPaginationSkin(tmpPagination));
+        VBox.setVgrow(tmpPagination, Priority.ALWAYS);
+        HBox.setHgrow(tmpPagination, Priority.ALWAYS);
+        return tmpPagination;
     }
     //</editor-fold>
     /**
