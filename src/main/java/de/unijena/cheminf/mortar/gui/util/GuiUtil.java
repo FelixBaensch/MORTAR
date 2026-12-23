@@ -482,13 +482,20 @@ public class GuiUtil {
      * Method that creates an Integer filter to prevent the entry of unwanted
      * characters such as Strings or special characters and also 0 for first entry if specified.
      * If zero is not allowed, leading zeros are removed from the text, e.g. "05" turns into "5" when the first digit of
-     * "105" is deleted, and changes that would only leave zeros, e.g. "0" or "00", are rejected.
+     * "105" is deleted, and entering only zeros, e.g. "0" or "00", is rejected. Zeros that are left after a deletion are
+     * kept, though, e.g. "0" when the first digit of "10" is deleted, so that round numbers can be edited from the front.
+     * Since the text can therefore be 0 temporarily, and since an emptied text field turns into "0" when its value is
+     * committed, a 0 has to be handled where the value of the text field is used.
      *
      * @param anIsZeroIncluded true if zero should be allowed as value (text: "0")
      * @return GUI input filter for positive integer values
      */
     public static UnaryOperator<TextFormatter.Change> getPositiveIntegerFilter(boolean anIsZeroIncluded) {
         return c -> {
+            if (!c.isContentChange()) {
+                //only the caret or the selection is changed
+                return c;
+            }
             String tmpText = c.getControlNewText();
             if (!GuiUtil.getPositiveIntegerInclZeroPattern().matcher(tmpText).matches()) {
                 return null;
@@ -498,7 +505,8 @@ public class GuiUtil {
             }
             String tmpTextWithoutLeadingZeros = tmpText.replaceFirst("^0+", "");
             if (tmpTextWithoutLeadingZeros.isEmpty()) {
-                return null;
+                boolean tmpIsDeletionOnly = c.isDeleted() && !c.isAdded();
+                return tmpIsDeletionOnly ? c : null;
             }
             //replacing the whole text and moving the caret and selection along with the remaining digits
             int tmpNumberOfLeadingZeros = tmpText.length() - tmpTextWithoutLeadingZeros.length();
