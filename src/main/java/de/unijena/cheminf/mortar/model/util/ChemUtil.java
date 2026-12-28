@@ -265,7 +265,7 @@ public final class ChemUtil {
      * @param aListOfMolecules to check for 2D or 3D coordinates
      * @return true if 2D or 3D coordinates are set for EVERY atom in EVERY molecule in the given list
      */
-    public static boolean checkMoleculeListForCoordinates(List<MoleculeDataModel> aListOfMolecules) {
+    public static boolean checkMoleculeListForCoordinates(List<? extends MoleculeDataModel> aListOfMolecules) {
         if (aListOfMolecules == null || aListOfMolecules.isEmpty()) {
             return false;
         }

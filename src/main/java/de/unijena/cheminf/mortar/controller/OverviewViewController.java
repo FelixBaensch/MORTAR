@@ -953,10 +953,11 @@ public class OverviewViewController implements IViewToolController {
                     null);
         } else if (!aFailedStructures.isEmpty()) {
             GuiUtil.guiExpandableAlert(
-                    Alert.AlertType.WARNING.toString(),
+                    Alert.AlertType.WARNING,
                     Message.get(OverviewViewController.EXPORT_ERROR_TITLE_MESSAGE_KEY),
                     Message.get("OverviewView.exportButton.partialError.header"),
                     aFailedStructures.size() + " " + Message.get("OverviewView.exportButton.partialError.label"),
+                    Message.get("OverviewView.exportButton.partialError.listLabel"),
                     String.join("\n", aFailedStructures)
             );
         } else {

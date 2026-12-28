@@ -157,14 +157,23 @@ public final class GuiDefinitions {
      */
     public static final double GUI_TOOLTIP_MAX_WIDTH = 500.0;
     /**
-     * Width of the custom content of alerts, e.g. of a wrapped hyperlink or text, so that long texts do not widen the
-     * alert.
-     */
-    public static final double GUI_ALERT_CONTENT_WIDTH_VALUE = 400.0;
-    /**
      * Show duration for tooltips.
      */
     public static final double GUI_TOOLTIP_SHOW_DURATION = 10.0;
+    /**
+     * Width of all alert dialogs, so that they look consistent; their height adapts to the wrapped text.
+     */
+    public static final double GUI_ALERT_WIDTH = 500.0;
+    /**
+     * Width of the custom content of alerts, e.g. of a wrapped hyperlink or text, so that long texts do not widen the
+     * alert; it is the alert width without the padding of the alert.
+     */
+    public static final double GUI_ALERT_CONTENT_WIDTH_VALUE = GuiDefinitions.GUI_ALERT_WIDTH - 40.0;
+    /**
+     * Width of alert dialogs with an expandable area (e.g. exception stack traces), which is wider than the standard
+     * alert width so that the long lines in the expandable area stay readable.
+     */
+    public static final double GUI_EXPANDABLE_ALERT_WIDTH = 700.0;
     /**
      * Width of an image copied to clipboard.
      */

@@ -469,8 +469,8 @@ public class ExporterStructureExportTest {
      *
      * @return list of fragment data models
      */
-    private List<MoleculeDataModel> getFragments() {
-        List<MoleculeDataModel> tmpList = new ArrayList<>(2);
+    private List<FragmentDataModel> getFragments() {
+        List<FragmentDataModel> tmpList = new ArrayList<>(2);
         FragmentDataModel tmpBenzene = new FragmentDataModel("c1ccccc1", null, new HashMap<>());
         tmpBenzene.setId("Ertl_algorithm_1");
         tmpBenzene.setMoleculeFrequency(3);
