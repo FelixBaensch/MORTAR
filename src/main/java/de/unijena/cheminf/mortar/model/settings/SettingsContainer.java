@@ -68,7 +68,7 @@ public class SettingsContainer {
     /**
      * Number of different settings wrapped by the container.
      */
-    public static final int NUMBER_OF_SETTINGS = 9;
+    public static final int NUMBER_OF_SETTINGS = 11;
 
     /**
      * Name of the settings container file that persists the global settings.
@@ -129,6 +129,15 @@ public class SettingsContainer {
      * would result in a loss of data.
      */
     public static final boolean SHOW_WARNING_FOR_DATA_LOSS_SETTING_DEFAULT = true;
+    /**
+     * Default value of whether 2D atom coordinates are generated at the export of structures to SD and PDB files.
+     */
+    public static final boolean GENERATE_2D_COORDINATES_AT_EXPORT_SETTING_DEFAULT = true;
+    /**
+     * Default value of whether to show a confirmation dialog with information on the exported data before structures
+     * are exported.
+     */
+    public static final boolean SHOW_STRUCTURE_EXPORT_CONFIRMATION_SETTING_DEFAULT = true;
     //</editor-fold>
     //
     //<editor-fold desc="private static final constants" defaultstate="collapsed">
@@ -174,6 +183,16 @@ public class SettingsContainer {
      * closed, a new molecule set is imported, or the application is closed.
      */
     private SimpleBooleanProperty showDataWillBeLostWarningSetting;
+    /**
+     * Property of the setting whether 2D atom coordinates are generated at the export of structures to SD and PDB
+     * files. If the confirmation dialog is shown before the export, it is only the preselection there.
+     */
+    private SimpleBooleanProperty generate2DCoordinatesAtExportSetting;
+    /**
+     * Property of the setting whether a confirmation dialog with information on the exported data is shown before
+     * structures are exported.
+     */
+    private SimpleBooleanProperty showStructureExportConfirmationSetting;
     /**
      * List of setting to display in the general settings dialogue; excludes recent directory path because this is only
      * for internal use, not intended to be changed by the user via this dialogue.
@@ -444,6 +463,42 @@ public class SettingsContainer {
     }
 
     /**
+     * Returns the current value of the generate 2D coordinates at export setting.
+     *
+     * @return true if 2D atom coordinates should be generated at the export of structures to SD and PDB files
+     */
+    public boolean getGenerate2DCoordinatesAtExportSetting() {
+        return this.generate2DCoordinatesAtExportSetting.get();
+    }
+
+    /**
+     * Returns the property wrapping the generate 2D coordinates at export setting.
+     *
+     * @return generate 2D coordinates at export setting property
+     */
+    public SimpleBooleanProperty generate2DCoordinatesAtExportSettingProperty() {
+        return this.generate2DCoordinatesAtExportSetting;
+    }
+
+    /**
+     * Returns the current value of the show structure export confirmation setting.
+     *
+     * @return true if a confirmation dialog should be shown before structures are exported
+     */
+    public boolean getShowStructureExportConfirmationSetting() {
+        return this.showStructureExportConfirmationSetting.get();
+    }
+
+    /**
+     * Returns the property wrapping the show structure export confirmation setting.
+     *
+     * @return show structure export confirmation setting property
+     */
+    public SimpleBooleanProperty showStructureExportConfirmationSettingProperty() {
+        return this.showStructureExportConfirmationSetting;
+    }
+
+    /**
      * Returns the property wrapping the regard stereochemistry setting.
      *
      * @return regard stereochemistry setting property
@@ -612,6 +667,24 @@ public class SettingsContainer {
     }
 
     /**
+     * Sets the generate 2D coordinates at export setting.
+     *
+     * @param aBoolean whether 2D atom coordinates should be generated at the export of structures to SD and PDB files
+     */
+    public void setGenerate2DCoordinatesAtExportSetting(boolean aBoolean) {
+        this.generate2DCoordinatesAtExportSetting.set(aBoolean);
+    }
+
+    /**
+     * Sets the show structure export confirmation setting.
+     *
+     * @param aBoolean whether a confirmation dialog should be shown before structures are exported
+     */
+    public void setShowStructureExportConfirmationSetting(boolean aBoolean) {
+        this.showStructureExportConfirmationSetting.set(aBoolean);
+    }
+
+    /**
      * Restores all setting to their default setting according to the respective public constants in this class.
      */
     public void restoreDefaultSettings() {
@@ -625,6 +698,8 @@ public class SettingsContainer {
         this.alwaysMDLV3000FormatAtExportSetting.set(SettingsContainer.ALWAYS_MDLV3000_FORMAT_AT_EXPORT_SETTING_DEFAULT);
         this.csvExportSeparatorSetting.set(SettingsContainer.CSV_EXPORT_SEPARATOR_SETTING_DEFAULT);
         this.regardStereochemistrySetting.set(SettingsContainer.REGARD_STEREOCHEMISTRY_SETTING_DEFAULT);
+        this.generate2DCoordinatesAtExportSetting.set(SettingsContainer.GENERATE_2D_COORDINATES_AT_EXPORT_SETTING_DEFAULT);
+        this.showStructureExportConfirmationSetting.set(SettingsContainer.SHOW_STRUCTURE_EXPORT_CONFIRMATION_SETTING_DEFAULT);
         this.showDataWillBeLostWarningSetting.set(SettingsContainer.SHOW_WARNING_FOR_DATA_LOSS_SETTING_DEFAULT);
         //DEPRECATED
         //this.keepLastFragmentSetting.set(SettingsContainer.KEEP_LAST_FRAGMENT_SETTING_DEFAULT);
@@ -855,6 +930,16 @@ public class SettingsContainer {
         };
         //this.settingNameTooltipTextMap.put(this.keepLastFragmentSetting.getName(), Message.get("SettingsContainer.keepLastFragmentSetting.tooltip"));
         //this.settingNameDisplayNameMap.put(this.keepLastFragmentSetting.getName(), Message.get("SettingsContainer.keepLastFragmentSetting.displayName"));
+        this.generate2DCoordinatesAtExportSetting = new SimpleBooleanProperty(this,
+                "Generate 2D coordinates at export",
+                SettingsContainer.GENERATE_2D_COORDINATES_AT_EXPORT_SETTING_DEFAULT);
+        this.settingNameTooltipTextMap.put(this.generate2DCoordinatesAtExportSetting.getName(), Message.get("SettingsContainer.generate2DCoordinatesAtExportSetting.tooltip"));
+        this.settingNameDisplayNameMap.put(this.generate2DCoordinatesAtExportSetting.getName(), Message.get("SettingsContainer.generate2DCoordinatesAtExportSetting.displayName"));
+        this.showStructureExportConfirmationSetting = new SimpleBooleanProperty(this,
+                "Show a confirmation before structure exports",
+                SettingsContainer.SHOW_STRUCTURE_EXPORT_CONFIRMATION_SETTING_DEFAULT);
+        this.settingNameTooltipTextMap.put(this.showStructureExportConfirmationSetting.getName(), Message.get("SettingsContainer.showStructureExportConfirmationSetting.tooltip"));
+        this.settingNameDisplayNameMap.put(this.showStructureExportConfirmationSetting.getName(), Message.get("SettingsContainer.showStructureExportConfirmationSetting.displayName"));
         this.showDataWillBeLostWarningSetting = new SimpleBooleanProperty(this,
                 "Show a warning if data will be lost",
                 SettingsContainer.SHOW_WARNING_FOR_DATA_LOSS_SETTING_DEFAULT);
@@ -872,6 +957,8 @@ public class SettingsContainer {
         //DEPRECATED
         //this.settings.add(this.keepLastFragmentSetting);
         this.settings.add(this.csvExportSeparatorSetting);
+        this.settings.add(this.generate2DCoordinatesAtExportSetting);
+        this.settings.add(this.showStructureExportConfirmationSetting);
         this.settings.add(this.showDataWillBeLostWarningSetting);
         //note: recent directory path is only internal, all settings in the list are for the user
     }

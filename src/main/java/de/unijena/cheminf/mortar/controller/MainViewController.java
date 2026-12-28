@@ -52,6 +52,7 @@ import de.unijena.cheminf.mortar.model.util.ChemUtil;
 import de.unijena.cheminf.mortar.model.util.CollectionUtil;
 import de.unijena.cheminf.mortar.model.util.FileUtil;
 import de.unijena.cheminf.mortar.model.util.LogUtil;
+import de.unijena.cheminf.mortar.model.util.MiscUtil;
 
 import javafx.application.Platform;
 import javafx.beans.Observable;
@@ -86,6 +87,7 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.ExecutionException;
@@ -293,6 +295,14 @@ public class MainViewController {
         );
         this.mainView.getMainMenuBar().getCancelExportMenuItem().visibleProperty().bind(this.isExportRunningProperty);
         //<editor-fold desc="export">
+        //molecules export to CSV
+        this.mainView.getMainMenuBar().getMoleculesExportToCSVMenuItem().addEventHandler(
+                EventType.ROOT,
+                anEvent -> this.exportFile(Exporter.ExportTypes.MOLECULE_CSV_FILE));
+        //molecules export to SDF
+        this.mainView.getMainMenuBar().getMoleculesExportToSDFMenuItem().addEventHandler(
+                EventType.ROOT,
+                anEvent -> this.exportFile(Exporter.ExportTypes.MOLECULE_SD_FILE));
         //fragments export to CSV
         this.mainView.getMainMenuBar().getFragmentsExportToCSVMenuItem().addEventHandler(
                 EventType.ROOT,
@@ -610,12 +620,21 @@ public class MainViewController {
                     });
                     return;
                 }
-                this.mainView.getMainMenuBar().getExportMenu().setDisable(true);
+                //molecules can be exported right after the import, fragments and items only after a fragmentation
+                this.mainView.getMainMenuBar().getExportMenu().setDisable(false);
+                this.mainView.getMainMenuBar().getFragmentsExportMenu().setDisable(true);
+                this.mainView.getMainMenuBar().getItemsExportMenu().setDisable(true);
                 this.mainView.getMainMenuBar().getHistogramViewerMenuItem().setDisable(true);
                 this.mainView.getMainMenuBar().getOverviewViewMenuItem().setDisable(false);
                 this.primaryStage.setTitle(Message.get("Title.text") + " - " + tmpImporter.getFileName() + " - " + tmpImportedMoleculeDataModels.size() +
                         " " + Message.get((tmpImportedMoleculeDataModels.size() == 1 ? "Title.molecule" : "Title.molecules")));
                 this.importedFileName = tmpImporter.getFileName();
+                if (tmpImporter.isIDPrefixTruncated()) {
+                    GuiUtil.guiMessageAlert(Alert.AlertType.INFORMATION,
+                            Message.get("Importer.IDPrefixTruncatedAlert.title"),
+                            Message.get("Importer.IDPrefixTruncatedAlert.header"),
+                            String.format(Message.get("Importer.IDPrefixTruncatedAlert.text"), MiscUtil.ID_PREFIX_MAX_LENGTH));
+                }
                 this.updateStatusBar(this.importerThread, Message.get("Status.imported"));
                 this.isImportRunningProperty.setValue(false);
                 this.mainView.getMainCenterPane().setStyle("-fx-background-image: none");
@@ -665,15 +684,16 @@ public class MainViewController {
     private void exportFile(Exporter.ExportTypes anExportType) {
         //safety net: without any tab, there is no data to export (the export menu should be disabled in this case)
         if (this.mainTabPane.getSelectionModel().getSelectedItem() == null) {
-            GuiUtil.guiMessageAlert(
-                    Alert.AlertType.INFORMATION,
-                    Message.get("Exporter.MessageAlert.NoDataAvailable.title"),
-                    Message.get("Exporter.MessageAlert.NoDataAvailable.header"),
-                    null
-            );
+            GuiUtil.guiNoDataToExportAlert();
             return;
         }
-        if ((this.mainTabPane.getSelectionModel().getSelectedItem()).getId().equals(TabNames.MOLECULES.toString())) {
+        boolean tmpIsMoleculeExport = anExportType == Exporter.ExportTypes.MOLECULE_CSV_FILE
+                || anExportType == Exporter.ExportTypes.MOLECULE_SD_FILE;
+        //only the molecules selected in the molecules tab are exported
+        List<MoleculeDataModel> tmpSelectedMolecules = tmpIsMoleculeExport
+                ? Exporter.getSelectedMolecules(this.moleculeDataModelList)
+                : new ArrayList<>(0);
+        if (!tmpIsMoleculeExport && (this.mainTabPane.getSelectionModel().getSelectedItem()).getId().equals(TabNames.MOLECULES.toString())) {
             GuiUtil.guiConfirmationAlert(Message.get("Exporter.confirmationAlert.moleculesTabSelected.title"),
                     Message.get("Exporter.confirmationAlert.moleculesTabSelected.header"),
                     Message.get("Exporter.confirmationAlert.moleculesTabSelected.text"));
@@ -681,28 +701,32 @@ public class MainViewController {
         }
         GridTabForTableView tmpSelectedTab = (GridTabForTableView) this.mainTabPane.getSelectionModel().getSelectedItem();
         String tmpFragmentationName = tmpSelectedTab.getFragmentationNameOutOfTitle();
-        if (tmpFragmentationName == null || this.mapOfFragmentDataModelLists.get(tmpFragmentationName) == null) {
-            GuiUtil.guiMessageAlert(
-                    Alert.AlertType.INFORMATION,
-                    Message.get("Exporter.MessageAlert.NoDataAvailable.title"),
-                    Message.get("Exporter.MessageAlert.NoDataAvailable.header"),
-                    null
-            );
-            return;
+        //stays empty for molecule exports, which do not need a fragmentation
+        List<FragmentDataModel> tmpFragmentsList = new ArrayList<>();
+        if (!tmpIsMoleculeExport) {
+            if (tmpFragmentationName == null || this.mapOfFragmentDataModelLists.get(tmpFragmentationName) == null) {
+                GuiUtil.guiNoDataToExportAlert();
+                return;
+            }
+            tmpFragmentsList.addAll(this.mapOfFragmentDataModelLists.get(tmpFragmentationName));
         }
-        List<FragmentDataModel> tmpFragmentsList = new ArrayList<>(this.mapOfFragmentDataModelLists.get(tmpFragmentationName));
         switch (anExportType) {
             case Exporter.ExportTypes.ITEM_CSV_FILE, Exporter.ExportTypes.ITEM_PDF_FILE:
                 if (this.moleculeDataModelList == null || this.moleculeDataModelList.isEmpty()) {
-                    GuiUtil.guiMessageAlert(
-                            Alert.AlertType.INFORMATION,
-                            Message.get("Exporter.MessageAlert.NoDataAvailable.title"),
-                            Message.get("Exporter.MessageAlert.NoDataAvailable.header"),
-                            null
-                    );
+                    GuiUtil.guiNoDataToExportAlert();
                     return;
                 }
                 break;
+            case Exporter.ExportTypes.MOLECULE_CSV_FILE, Exporter.ExportTypes.MOLECULE_SD_FILE:
+                if (!this.isMoleculeExportPossible(tmpSelectedMolecules)) {
+                    return;
+                }
+                break;
+        }
+        //the confirmation is shown before the destination is chosen; empty if the user cancelled the export
+        Optional<Boolean> tmpGenerate2dAtomCoordinates = this.confirmStructureExport(anExportType, tmpSelectedMolecules.size(), tmpFragmentsList);
+        if (tmpGenerate2dAtomCoordinates.isEmpty()) {
+            return;
         }
         Exporter tmpExporter = new Exporter(this.settingsContainer);
         if (this.isExportRunningProperty.get()) {
@@ -710,32 +734,12 @@ public class MainViewController {
         }
         //returns null if file chooser dialog was cancelled
         File tmpExportFile = tmpExporter.openFileChooserForExportFileOrDir(this.primaryStage, anExportType,
-                tmpFragmentationName);
+                tmpIsMoleculeExport ? this.getImportedFileNameWithoutExtension() : tmpFragmentationName);
         if (tmpExportFile == null) {
             return;
         }
-        boolean tmpGenerate2dAtomCoordinates = false;
-        if ((anExportType.equals(Exporter.ExportTypes.FRAGMENT_PDB_FILE)
-                || anExportType.equals(Exporter.ExportTypes.FRAGMENT_SINGLE_SD_FILE)
-                || anExportType.equals(Exporter.ExportTypes.FRAGMENT_MULTIPLE_SD_FILES))
-                && (!ChemUtil.checkMoleculeListForCoordinates(tmpFragmentsList))) {
-            ButtonType tmpConfirmationResult = GuiUtil.guiYesNoCancelConfirmationAlert(
-                    Message.get("Exporter.FragmentsTab.ConfirmationAlert.No3dInformationAvailable.title"),
-                    Message.get("Exporter.FragmentsTab.ConfirmationAlert.No3dInformationAvailable.header"),
-                    Message.get("Exporter.FragmentsTab.ConfirmationAlert.No3dInformationAvailable.text")
-            );
-            /*
-            yes -> generate coordinates
-            no -> export but do not generate coordinates
-            cancel -> abort export
-             */
-            if (tmpConfirmationResult == ButtonType.CANCEL) {
-                return;
-            }
-            tmpGenerate2dAtomCoordinates = tmpConfirmationResult == ButtonType.YES;
-        }
         //reassigned because variable needs to be effectively final to be used in the inner classes below
-        boolean tmpGenerate2dAtomCoordinatesFinal = tmpGenerate2dAtomCoordinates;
+        boolean tmpGenerate2dAtomCoordinatesFinal = tmpGenerate2dAtomCoordinates.get();
         Task<List<String>> tmpExportTask = new Task<>() {
             @Override
             protected List<String> call() throws Exception {
@@ -793,6 +797,17 @@ public class MainViewController {
                             MainViewController.this.importedFileName,
                             TabNames.ITEMIZATION
                     );
+                    case Exporter.ExportTypes.MOLECULE_CSV_FILE -> tmpExporter.exportStructuresAsCsvFile(
+                            tmpExportFile,
+                            tmpSelectedMolecules,
+                            MainViewController.this.settingsContainer.getCsvExportSeparatorSettingCharacter(),
+                            false
+                    );
+                    case Exporter.ExportTypes.MOLECULE_SD_FILE -> tmpExporter.exportStructuresAsSDFile(
+                            tmpExportFile,
+                            tmpSelectedMolecules,
+                            tmpGenerate2dAtomCoordinatesFinal
+                    );
                     default -> throw new UnsupportedOperationException("Unknown export type.");
                 };
             }
@@ -803,10 +818,13 @@ public class MainViewController {
             this.updateStatusBar(this.exporterThread, Message.get("Status.finished"));
             List<String> tmpFailedExportFragments = tmpExportTask.getValue();
             this.releaseExportTask(event.getSource());
+            //all exports except the molecule exports concern fragments
+            String tmpExportNotPossibleKeyPrefix = tmpIsMoleculeExport ? "Exporter.MoleculeExport.ExportNotPossible."
+                    : "Exporter.FragmentsTab.ExportNotPossible.";
             if (tmpFailedExportFragments == null) {
                 GuiUtil.guiMessageAlert(Alert.AlertType.WARNING,
-                        Message.get("Exporter.FragmentsTab.ExportNotPossible.title"),
-                        Message.get("Exporter.FragmentsTab.ExportNotPossible.header"),
+                        Message.get(tmpExportNotPossibleKeyPrefix + "title"),
+                        Message.get(tmpExportNotPossibleKeyPrefix + "header"),
                         null);
                 return;
             }
@@ -817,12 +835,15 @@ public class MainViewController {
                 }
                 GuiUtil.guiExpandableAlert(
                         Alert.AlertType.WARNING,
-                        Message.get("Exporter.FragmentsTab.ExportNotPossible.title"),
-                        Message.get("Exporter.FragmentsTab.ExportNotPossible.header"),
-                        tmpFailedExportFragments.size() + " " + Message.get("Exporter.FragmentsTab.ExportNotPossible.label"),
-                        Message.get("Exporter.FragmentsTab.ExportNotPossible.listLabel"),
+                        Message.get(tmpExportNotPossibleKeyPrefix + "title"),
+                        Message.get(tmpExportNotPossibleKeyPrefix + "header"),
+                        tmpFailedExportFragments.size() + " " + Message.get(tmpExportNotPossibleKeyPrefix + "label"),
+                        Message.get(tmpExportNotPossibleKeyPrefix + "listLabel"),
                         tmpStringBuilder.toString()
                 );
+            } else {
+                //for exports into separate files, a new subdirectory of the chosen directory is created
+                GuiUtil.guiExportFinishedAlert(tmpExporter.getActualExportDestination(tmpExportFile));
             }
         });
         tmpExportTask.setOnCancelled(event -> {
@@ -850,6 +871,84 @@ public class MainViewController {
         this.isExportRunningProperty.setValue(true);
         this.updateStatusBar(this.exporterThread, Message.get("Status.exporting"));
         this.exporterThread.start();
+    }
+    //
+    /**
+     * Checks whether molecules are available and selected for the molecule export. If there are no molecules, the user
+     * is informed that there is no data to export; if there are molecules but none is selected, the user is informed
+     * that only the selected molecules are exported.
+     *
+     * @param aSelectedMolecules molecules selected in the molecules tab
+     * @return true if molecules are selected
+     */
+    private boolean isMoleculeExportPossible(List<MoleculeDataModel> aSelectedMolecules) {
+        if (this.moleculeDataModelList == null || this.moleculeDataModelList.isEmpty()) {
+            GuiUtil.guiNoDataToExportAlert();
+            return false;
+        }
+        if (aSelectedMolecules.isEmpty()) {
+            GuiUtil.guiMessageAlert(
+                    Alert.AlertType.INFORMATION,
+                    Message.get("Exporter.MessageAlert.NoMoleculesSelected.title"),
+                    Message.get("Exporter.MessageAlert.NoMoleculesSelected.header"),
+                    Message.get("Exporter.MessageAlert.NoMoleculesSelected.text")
+            );
+            return false;
+        }
+        return true;
+    }
+    //
+    /**
+     * Shows the confirmation alert before a structure export, see
+     * {@link GuiUtil#guiStructureExportConfirmationAlert(String, String, String, boolean, SettingsContainer)}, if it is
+     * needed for the given export type and not turned off in the settings: for molecule exports, the hint that MORTAR holds all structures as SMILES codes only,
+     * including the number of selected molecules; for fragment exports into SD or PDB files, the hint that fragments
+     * have no atom coordinates, if at least one fragment has none. SD and PDB exports offer the generation of 2D atom
+     * coordinates.
+     *
+     * @param anExportType type of the export
+     * @param aNumberOfSelectedMolecules number of molecules selected for a molecule export
+     * @param aFragmentsList fragments to export for a fragment export
+     * @return empty if the user cancelled the export; otherwise, whether 2D atom coordinates should be generated
+     * (false if no alert is needed)
+     */
+    private Optional<Boolean> confirmStructureExport(Exporter.ExportTypes anExportType, int aNumberOfSelectedMolecules,
+                                                     List<FragmentDataModel> aFragmentsList) {
+        return switch (anExportType) {
+            case Exporter.ExportTypes.MOLECULE_CSV_FILE, Exporter.ExportTypes.MOLECULE_SD_FILE ->
+                    GuiUtil.guiStructureExportConfirmationAlert(
+                            Message.get("Exporter.ConfirmationAlert.MoleculeExport.title"),
+                            Message.get("Exporter.ConfirmationAlert.MoleculeExport.header"),
+                            GuiUtil.getStructureExportConfirmationText(true, true, String.format(
+                                    Message.get("Exporter.ConfirmationAlert.MoleculeExport.selectionText"),
+                                    aNumberOfSelectedMolecules, this.moleculeDataModelList.size())),
+                            anExportType == Exporter.ExportTypes.MOLECULE_SD_FILE,
+                            this.settingsContainer);
+            case Exporter.ExportTypes.FRAGMENT_PDB_FILE, Exporter.ExportTypes.FRAGMENT_SINGLE_SD_FILE,
+                 Exporter.ExportTypes.FRAGMENT_MULTIPLE_SD_FILES ->
+                    ChemUtil.checkMoleculeListForCoordinates(aFragmentsList)
+                            ? Optional.of(false)
+                            : GuiUtil.guiStructureExportConfirmationAlert(
+                                    Message.get("Exporter.ConfirmationAlert.FragmentExport.title"),
+                                    Message.get("Exporter.ConfirmationAlert.FragmentExport.header"),
+                                    GuiUtil.getStructureExportConfirmationText(false, false, null),
+                                    true,
+                                    this.settingsContainer);
+            default -> Optional.of(false);
+        };
+    }
+    //
+    /**
+     * Returns the name of the last imported file without its file extension to be used as proposal for export file
+     * names. If no file has been imported, {@link MiscUtil#ID_PREFIX_DEFAULT} ("MORTAR") is returned.
+     *
+     * @return name of the imported file without extension
+     */
+    private String getImportedFileNameWithoutExtension() {
+        if (this.importedFileName == null || this.importedFileName.isBlank()) {
+            return MiscUtil.ID_PREFIX_DEFAULT;
+        }
+        return FileUtil.getFileNameWithoutExtension(new File(this.importedFileName));
     }
     //
     /**
@@ -950,10 +1049,12 @@ public class MainViewController {
                     if (!(this.mainTabPane.getSelectionModel().getSelectedItem().getId().equals(TabNames.MOLECULES.toString())))
                         //should not happen
                         throw new IllegalStateException();
+                    //the name of the imported file is part of the title, like the fragmentation name for fragments
                     this.viewToolsManager.openOverviewView(
                             this.primaryStage,
                             aDataSource,
-                            ((GridTabForTableView) mainTabPane.getSelectionModel().getSelectedItem()).getTitle(),
+                            ((GridTabForTableView) mainTabPane.getSelectionModel().getSelectedItem()).getTitle()
+                                    + " - " + this.getImportedFileNameWithoutExtension(),
                             getItemsListOfSelectedFragmentationByTabId(TabNames.MOLECULES)
                     );
                 }
@@ -1432,7 +1533,8 @@ public class MainViewController {
      * however this happens (close button, context menu, close all, or a new import), the data of each fragmentation
      * that has no tab left is cleaned up, so it can be garbage-collected. Since the fragments are used in both the
      * fragments tab and the items tab of a fragmentation, the data is only cleaned up when BOTH are closed. If no
-     * fragmentation result tab is left, the export menu and the histogram menu item are disabled.
+     * fragmentation result tab is left, the histogram menu item is disabled, and the export menu as well if there are no
+     * molecules to export either.
      *
      * @param aChange the change of the tab list
      */
@@ -1464,7 +1566,9 @@ public class MainViewController {
                 this.mapOfFragmentDataModelLists
         );
         if (tmpDisplayedFragmentationNames.isEmpty()) {
-            this.mainView.getMainMenuBar().getExportMenu().setDisable(true);
+            //molecules can be exported without a fragmentation; fragments and items cannot, but their sub menus are already
+            // disabled because the molecules tab is selected
+            this.mainView.getMainMenuBar().getExportMenu().setDisable(this.moleculeDataModelList.isEmpty());
             this.mainView.getMainMenuBar().getHistogramViewerMenuItem().setDisable(true);
         }
     }

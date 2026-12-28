@@ -35,8 +35,12 @@ import de.unijena.cheminf.mortar.message.Message;
 import de.unijena.cheminf.mortar.model.data.FragmentDataModel;
 import de.unijena.cheminf.mortar.model.data.MoleculeDataModel;
 import de.unijena.cheminf.mortar.model.depict.DepictionUtil;
+import de.unijena.cheminf.mortar.model.settings.SettingsContainer;
 import de.unijena.cheminf.mortar.model.util.CollectionUtil;
+import de.unijena.cheminf.mortar.model.util.FileUtil;
+import de.unijena.cheminf.mortar.model.util.LogUtil;
 
+import javafx.application.Platform;
 import javafx.beans.value.ChangeListener;
 import javafx.geometry.Bounds;
 import javafx.geometry.Insets;
@@ -84,6 +88,7 @@ import javafx.util.StringConverter;
 import org.openscience.cdk.exception.CDKException;
 import org.openscience.cdk.interfaces.IAtomContainer;
 
+import java.io.File;
 import java.io.IOException;
 import java.io.PrintWriter;
 import java.io.StringWriter;
@@ -280,23 +285,158 @@ public class GuiUtil {
     }
     //
     /**
-     * Creates and shows confirmation type alert and returns the button selected by user as ButtonType.
-     * Three buttons are possible - ButtonType.YES, ButtonType.NO, and ButtonType.CANCEL.
+     * Creates and shows an information alert telling the user that an export was finished successfully. The given
+     * export destination is shown as a hyperlink that opens its location in the explorer equivalent of the OS (see
+     * {@link #openFilePathInExplorerInBackground(File)}). The hyperlink text is wrapped, so that a long path does not
+     * widen the alert.
      *
-     * @param aTitle Title of the confirmation alert
-     * @param aHeaderText Header of the confirmation alert
-     * @param aContentText Text that the confirmation alert contains
-     * @return ButtonType selected by user - ButtonType.YES, ButtonType.NO, or ButtonType.CANCEL.
+     * @param anExportDestination file or directory the exported data was written to
+     * @throws NullPointerException if the given export destination is null
      */
-    public static ButtonType guiYesNoCancelConfirmationAlert(
-            String aTitle,
-            String aHeaderText,
-            String aContentText
-    ) {
+    public static void guiExportFinishedAlert(File anExportDestination) throws NullPointerException {
+        Objects.requireNonNull(anExportDestination, "anExportDestination (instance of File) is null");
+        Hyperlink tmpHyperlink = new Hyperlink(anExportDestination.getAbsolutePath());
+        tmpHyperlink.setTooltip(GuiUtil.createTooltip(Message.get("Exporter.ExportFinished.linkTooltip")));
+        tmpHyperlink.setWrapText(true);
+        tmpHyperlink.setPrefWidth(GuiDefinitions.GUI_ALERT_CONTENT_WIDTH_VALUE);
+        tmpHyperlink.setOnAction(anActionEvent -> GuiUtil.openFilePathInExplorerInBackground(anExportDestination));
+        GuiUtil.guiMessageAlertWithHyperlink(
+                Alert.AlertType.INFORMATION,
+                Message.get("Exporter.ExportFinished.title"),
+                Message.get("Exporter.ExportFinished.header"),
+                tmpHyperlink);
+    }
+    //
+    /**
+     * Opens the location of the given file or directory in the file explorer of the operating system (see
+     * {@link FileUtil#openFilePathInExplorer(File)}) in a background thread, because the {@link java.awt.Desktop} API
+     * used for it may block the JavaFX application thread. If the location cannot be opened, an exception alert is
+     * shown on the JavaFX application thread.
+     *
+     * @param aFileOrDirectory file or directory whose location should be opened
+     * @throws NullPointerException if the given file is null
+     */
+    public static void openFilePathInExplorerInBackground(File aFileOrDirectory) throws NullPointerException {
+        Objects.requireNonNull(aFileOrDirectory, "aFileOrDirectory (instance of File) is null");
+        Thread tmpThread = new Thread(() -> {
+            try {
+                FileUtil.openFilePathInExplorer(aFileOrDirectory);
+            } catch (IllegalArgumentException | SecurityException anException) {
+                GuiUtil.LOGGER.log(Level.WARNING, anException.toString(), anException);
+                Platform.runLater(() -> GuiUtil.guiExceptionAlert(
+                        Message.get("Error.ExceptionAlert.Title"),
+                        Message.get("GuiUtil.openInExplorer.error.header"),
+                        aFileOrDirectory.getAbsolutePath(),
+                        anException));
+            }
+        }, "MORTAR-OpenInExplorer");
+        tmpThread.setDaemon(true);
+        tmpThread.setUncaughtExceptionHandler(LogUtil.getUncaughtExceptionHandler());
+        tmpThread.start();
+    }
+    //
+    /**
+     * Creates and shows an information alert telling the user that there is no data available to export.
+     */
+    public static void guiNoDataToExportAlert() {
+        GuiUtil.guiMessageAlert(
+                Alert.AlertType.INFORMATION,
+                Message.get("Exporter.MessageAlert.NoDataAvailable.title"),
+                Message.get("Exporter.MessageAlert.NoDataAvailable.header"),
+                null);
+    }
+    //
+    /**
+     * Creates and shows a confirmation alert before a structure export (molecules and/or fragments) that informs the
+     * user about the exported data, e.g. that MORTAR holds all structures as SMILES codes only. It is shown before the
+     * destination is chosen. For exports with atom coordinates (SD and PDB files), the alert contains a check box to
+     * choose whether 2D atom coordinates are generated for layout purposes (preselected as set in the settings);
+     * otherwise, all atom coordinates are set to 0. A note below the check box says that stereochemistry is lost
+     * without coordinates.
+     * <br>The alert also contains a check box to not show it again. If it is selected and the alert is confirmed, the
+     * alert is turned off in the given settings, and the choice on the 2D atom coordinates is kept there for future
+     * exports. If the alert is turned off, it is not shown and the choice kept in the settings is returned.
+     *
+     * @param aTitle title of the alert
+     * @param aHeaderText header of the alert
+     * @param aContentText text of the alert, e.g. composed of the texts of
+     *                     {@link #getStructureExportConfirmationText(boolean, boolean, String)}
+     * @param anIsCoordinateOptionShown true to show the check box for the generation of 2D atom coordinates
+     * @param aSettingsContainer settings that define whether the alert is shown and whether 2D atom coordinates are
+     *                           generated by default; changed if the user chooses to not show the alert again
+     * @return empty if the user cancelled the export; otherwise, whether 2D atom coordinates should be generated
+     * (always false if this option is not given)
+     * @throws NullPointerException if the given settings container is null
+     */
+    public static Optional<Boolean> guiStructureExportConfirmationAlert(String aTitle, String aHeaderText, String aContentText,
+                                                                        boolean anIsCoordinateOptionShown,
+                                                                        SettingsContainer aSettingsContainer)
+            throws NullPointerException {
+        Objects.requireNonNull(aSettingsContainer, "aSettingsContainer (instance of SettingsContainer) is null");
+        if (!aSettingsContainer.getShowStructureExportConfirmationSetting()) {
+            return Optional.of(anIsCoordinateOptionShown && aSettingsContainer.getGenerate2DCoordinatesAtExportSetting());
+        }
         Alert tmpAlert = GuiUtil.createAlert(Alert.AlertType.CONFIRMATION, aTitle, aHeaderText);
-        tmpAlert.setContentText(aContentText);
-        tmpAlert.getButtonTypes().setAll(ButtonType.YES, ButtonType.NO, ButtonType.CANCEL);
-        return tmpAlert.showAndWait().orElse(ButtonType.CANCEL);
+        Label tmpTextLabel = new Label(aContentText);
+        tmpTextLabel.setWrapText(true);
+        tmpTextLabel.setPrefWidth(GuiDefinitions.GUI_ALERT_CONTENT_WIDTH_VALUE);
+        VBox tmpContentBox = new VBox(GuiDefinitions.GUI_INSETS_VALUE, tmpTextLabel);
+        CheckBox tmpCoordinatesCheckBox = new CheckBox(Message.get("Exporter.ConfirmationAlert.StructureExport.coordinatesCheckBox.text"));
+        tmpCoordinatesCheckBox.setTooltip(GuiUtil.createTooltip(Message.get("Exporter.ConfirmationAlert.StructureExport.coordinatesCheckBox.tooltip")));
+        tmpCoordinatesCheckBox.setWrapText(true);
+        tmpCoordinatesCheckBox.setPrefWidth(GuiDefinitions.GUI_ALERT_CONTENT_WIDTH_VALUE);
+        tmpCoordinatesCheckBox.setSelected(aSettingsContainer.getGenerate2DCoordinatesAtExportSetting());
+        if (anIsCoordinateOptionShown) {
+            Label tmpStereochemistryLabel = new Label(Message.get("Exporter.ConfirmationAlert.StructureExport.coordinatesCheckBox.stereochemistryNote"));
+            tmpStereochemistryLabel.setWrapText(true);
+            tmpStereochemistryLabel.setPrefWidth(GuiDefinitions.GUI_ALERT_CONTENT_WIDTH_VALUE);
+            tmpContentBox.getChildren().addAll(tmpCoordinatesCheckBox, tmpStereochemistryLabel);
+        }
+        CheckBox tmpDoNotShowAgainCheckBox = new CheckBox(Message.get("Exporter.ConfirmationAlert.StructureExport.doNotShowAgainCheckBox.text"));
+        tmpDoNotShowAgainCheckBox.setTooltip(GuiUtil.createTooltip(Message.get("Exporter.ConfirmationAlert.StructureExport.doNotShowAgainCheckBox.tooltip")));
+        tmpContentBox.getChildren().add(tmpDoNotShowAgainCheckBox);
+        tmpAlert.getDialogPane().setContent(tmpContentBox);
+        if (tmpAlert.showAndWait().orElse(ButtonType.CANCEL) != ButtonType.OK) {
+            return Optional.empty();
+        }
+        if (tmpDoNotShowAgainCheckBox.isSelected()) {
+            //NOTE: the alert can only be turned on again via the global settings
+            aSettingsContainer.setShowStructureExportConfirmationSetting(false);
+            if (anIsCoordinateOptionShown) {
+                aSettingsContainer.setGenerate2DCoordinatesAtExportSetting(tmpCoordinatesCheckBox.isSelected());
+            }
+        }
+        return Optional.of(anIsCoordinateOptionShown && tmpCoordinatesCheckBox.isSelected());
+    }
+    //
+    /**
+     * Returns the text of the confirmation alert before a structure export, see
+     * {@link #guiStructureExportConfirmationAlert(String, String, String, boolean, SettingsContainer)}: for molecules, that MORTAR holds
+     * all structures as SMILES codes only (so no 3D structures and possibly no stereochemistry are exported) and,
+     * optionally, that only the molecules but not their fragments are exported; for fragments only, that they are
+     * held as SMILES codes without atom coordinates. The given additional text and the final question follow.
+     *
+     * @param anIsMoleculeExport true if molecules are exported (possibly with fragments), false if only fragments
+     * @param anIsItemsHintShown true to add the hint that the molecules are exported without their fragments, for
+     *                           which the items tab export should be used; only used for molecule exports
+     * @param anAdditionalText optional text shown before the final question, e.g. on which molecules are exported; may be null
+     * @return text of the confirmation alert
+     */
+    public static String getStructureExportConfirmationText(boolean anIsMoleculeExport, boolean anIsItemsHintShown, String anAdditionalText) {
+        StringBuilder tmpText = new StringBuilder();
+        if (anIsMoleculeExport) {
+            tmpText.append(Message.get("Exporter.ConfirmationAlert.MoleculeExport.smilesText")).append("\n\n");
+            if (anIsItemsHintShown) {
+                tmpText.append(Message.get("Exporter.ConfirmationAlert.MoleculeExport.itemsText")).append("\n\n");
+            }
+        } else {
+            tmpText.append(Message.get("Exporter.ConfirmationAlert.FragmentExport.text")).append("\n\n");
+        }
+        if (anAdditionalText != null && !anAdditionalText.isBlank()) {
+            tmpText.append(anAdditionalText).append("\n\n");
+        }
+        tmpText.append(Message.get("Exporter.ConfirmationAlert.StructureExport.question"));
+        return tmpText.toString();
     }
     //
     /**
