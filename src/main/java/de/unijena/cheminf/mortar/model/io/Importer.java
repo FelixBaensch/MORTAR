@@ -698,9 +698,10 @@ public class Importer {
     }
     //
     /**
-     * Searches the properties of the given atom container for a property
+     * Returns the title of the given atom container or, if it has none, searches its properties for a property
      * containing either 'name' or 'ID' in its key string and
-     * returns the corresponding value as a string.
+     * returns the corresponding value as a string. If the title is the cut off version of the full name that MORTAR
+     * exports for long names (see {@link Exporter#NAME_PROPERTY_KEY}), the full name is returned.
      * If nothing is found or value equals 'None', null is returned.
      *
      * @param anAtomContainer IAtomContainer
@@ -708,6 +709,11 @@ public class Importer {
      */
     private String findMoleculeName(IAtomContainer anAtomContainer) {
         String tmpName = anAtomContainer.getTitle();
+        //if the title does not match the full name, the title was changed after the export and is used
+        if (anAtomContainer.getProperty(Exporter.NAME_PROPERTY_KEY) instanceof String tmpFullName && !tmpFullName.isBlank()
+                && (tmpName == null || tmpFullName.startsWith(tmpName.strip()))) {
+            return tmpFullName;
+        }
         Set<String> keySet = (Set<String>)(Set<?>)anAtomContainer.getProperties().keySet();
         if (tmpName == null  && keySet.stream().anyMatch(k -> (k.toLowerCase().contains("name")) && !k.equalsIgnoreCase("Database_Name"))) {
             Optional<String> tmpKeyOptional = keySet.stream().filter(k -> k.toLowerCase().contains("name")).findFirst();

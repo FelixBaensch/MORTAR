@@ -28,6 +28,7 @@ package de.unijena.cheminf.mortar.model.io;
 import de.unijena.cheminf.mortar.controller.TabNames;
 import de.unijena.cheminf.mortar.model.data.FragmentDataModel;
 import de.unijena.cheminf.mortar.model.data.MoleculeDataModel;
+import de.unijena.cheminf.mortar.model.fragmentation.algorithm.IMoleculeFragmenter;
 import de.unijena.cheminf.mortar.model.settings.SettingsContainer;
 
 import org.junit.jupiter.api.Assertions;
@@ -381,6 +382,7 @@ public class ExporterStructureExportTest {
         //like a Sugar Removal Utility fragment, which gets the name and properties of its parent molecule
         FragmentDataModel tmpFragment = new FragmentDataModel("OC1=CC=CC=C1", "Glucoside X", new HashMap<>(tmpProperties));
         tmpFragment.setId("Sugar_Removal_Utility_1");
+        tmpFragment.getProperties().put(IMoleculeFragmenter.FRAGMENT_CATEGORY_PROPERTY_KEY, "aglycone");
         Exporter tmpExporter = new Exporter(new SettingsContainer());
         File tmpFile = aTempDir.resolve("structures.sdf").toFile();
         List<String> tmpFailed = tmpExporter.exportStructuresAsSDFile(tmpFile, List.of(tmpMolecule, tmpFragment), false);
@@ -400,13 +402,105 @@ public class ExporterStructureExportTest {
         Assertions.assertEquals("Sugar_Removal_Utility_1", tmpReadStructures.get(1).getTitle());
         Assertions.assertEquals("Sugar_Removal_Utility_1", tmpReadStructures.get(1).getProperty(Exporter.ID_PROPERTY_KEY));
         Assertions.assertNull(tmpReadStructures.get(1).getProperty(Importer.MOLECULE_NAME_PROPERTY_KEY));
+        //the CDK writer replaces characters that are not allowed in data field names
+        String tmpCategoryFieldName = IMoleculeFragmenter.FRAGMENT_CATEGORY_PROPERTY_KEY.replace('.', '_');
+        //the data field of the parent molecule does not apply to the fragment, but its category assigned by the fragmenter does
+        Assertions.assertNull(tmpReadStructures.get(1).getProperty("ChEBI_ID"));
+        Assertions.assertEquals("aglycone", tmpReadStructures.get(1).getProperty(tmpCategoryFieldName));
+        //same for the fragments tab export
+        File tmpFragmentsTabFile = aTempDir.resolve("fragmentsTab.sdf").toFile();
+        tmpFailed = tmpExporter.exportFragmentsAsChemicalFile(tmpFragmentsTabFile, List.of(tmpFragment), ChemFileTypes.SDF, true, true);
+        Assertions.assertTrue(tmpFailed.isEmpty());
+        try (IteratingSDFReader tmpReader = new IteratingSDFReader(new FileReader(tmpFragmentsTabFile), SilentChemObjectBuilder.getInstance())) {
+            IAtomContainer tmpReadFragment = tmpReader.next();
+            Assertions.assertEquals("Sugar_Removal_Utility_1", tmpReadFragment.getProperty(Exporter.ID_PROPERTY_KEY));
+            Assertions.assertNull(tmpReadFragment.getProperty("ChEBI_ID"));
+            Assertions.assertEquals("aglycone", tmpReadFragment.getProperty(tmpCategoryFieldName));
+        }
         //the data models are not changed by the export
         Assertions.assertEquals("Glucoside X", tmpMolecule.getProperties().get(Importer.MOLECULE_NAME_PROPERTY_KEY));
+        Assertions.assertEquals("CHEBI:12345", tmpFragment.getProperties().get("ChEBI_ID"));
         File tmpCsvFile = aTempDir.resolve("structures.csv").toFile();
         tmpExporter.exportStructuresAsCsvFile(tmpCsvFile, List.of(tmpMolecule, tmpFragment), ';', false);
         List<String> tmpLines = Files.readAllLines(tmpCsvFile.toPath());
         Assertions.assertEquals("OCC1OC(OC2=CC=CC=C2)C(O)C(O)C1O;Glucoside X;Test_1", tmpLines.get(1));
         Assertions.assertEquals("OC1=CC=CC=C1;Sugar_Removal_Utility_1;Sugar_Removal_Utility_1", tmpLines.get(2));
+    }
+    //
+    /**
+     * Tests that line breaks in molecule names do not corrupt exported files: a molecule without title gets its name
+     * from a data field with multiple lines at import. All records must be complete after re-importing the exported SD
+     * file (MDL V2000 and V3000), and the CSV files must have one row per molecule.
+     *
+     * @param aTempDir temporary directory provided by JUnit
+     * @throws Exception if anything goes wrong
+     */
+    @Test
+    public void testNamesWithLineBreaks(@TempDir Path aTempDir) throws Exception {
+        String tmpMolBlock = "\n  CDK\n\n  1  0  0  0  0  0  0  0  0  0999 V2000\n    0.0000    0.0000    0.0000 C   0  0\nM  END\n";
+        File tmpImportFile = aTempDir.resolve("import.sdf").toFile();
+        Files.writeString(tmpImportFile.toPath(),
+                tmpMolBlock + "> <IUPAC Names>\nmethane\ncarbane\n\n$$$$\nSecond" + tmpMolBlock + "$$$$\n");
+        SettingsContainer tmpSettingsContainer = new SettingsContainer();
+        List<MoleculeDataModel> tmpImported = new Importer(tmpSettingsContainer).importMoleculeFile(tmpImportFile, true, false, false);
+        Assertions.assertEquals(2, tmpImported.size());
+        Assertions.assertEquals("methane\ncarbane", tmpImported.getFirst().getName());
+        Exporter tmpExporter = new Exporter(tmpSettingsContainer);
+        for (boolean tmpIsAlwaysV3000 : new boolean[]{false, true}) {
+            tmpSettingsContainer.setAlwaysMDLV3000FormatAtExportSetting(tmpIsAlwaysV3000);
+            File tmpSDFile = aTempDir.resolve("export" + tmpIsAlwaysV3000 + ".sdf").toFile();
+            Assertions.assertTrue(tmpExporter.exportStructuresAsSDFile(tmpSDFile, tmpImported, true).isEmpty());
+            List<MoleculeDataModel> tmpReImported = new Importer(tmpSettingsContainer).importMoleculeFile(tmpSDFile, true, false, false);
+            Assertions.assertEquals(List.of("methane carbane", "Second"), tmpReImported.stream().map(MoleculeDataModel::getName).toList());
+            Assertions.assertEquals(List.of("C", "C"), tmpReImported.stream().map(MoleculeDataModel::getUniqueSmiles).toList());
+        }
+        File tmpCsvFile = aTempDir.resolve("export.csv").toFile();
+        tmpExporter.exportStructuresAsCsvFile(tmpCsvFile, tmpImported, ';', false);
+        Assertions.assertEquals(List.of("SMILES;Name;ID", "C;methane carbane;import_1", "C;Second;import_2"),
+                Files.readAllLines(tmpCsvFile.toPath()));
+        File tmpItemsTabFile = aTempDir.resolve("itemsTab.csv").toFile();
+        tmpExporter.exportCsvFile(tmpItemsTabFile, tmpImported, "Ertl algorithm", ';', TabNames.ITEMIZATION);
+        List<String> tmpItemsTabLines = Files.readAllLines(tmpItemsTabFile.toPath());
+        Assertions.assertEquals(3, tmpItemsTabLines.size());
+        Assertions.assertEquals("methane carbane;C;import_1", tmpItemsTabLines.get(1));
+        Assertions.assertEquals("a b c", Exporter.toSingleLine("\r\na\r\nb\n\rc\n"));
+    }
+    //
+    /**
+     * Tests that names that are too long for the title line of a molfile are not lost: the title is cut off by the CDK
+     * writers, so the full name has to be in a separate data field, which is used as name at re-import unless the title
+     * was changed. The data field must not be written for names that fit into the title line.
+     *
+     * @param aTempDir temporary directory provided by JUnit
+     * @throws Exception if anything goes wrong
+     */
+    @Test
+    public void testLongNames(@TempDir Path aTempDir) throws Exception {
+        //the second name has a space at the end of the title line
+        List<String> tmpNames = List.of("a".repeat(80), "b".repeat(79) + " " + "b".repeat(20), "c".repeat(300));
+        List<MoleculeDataModel> tmpMolecules = new ArrayList<>(tmpNames.size());
+        for (String tmpName : tmpNames) {
+            MoleculeDataModel tmpMolecule = new MoleculeDataModel("CCO", tmpName, new HashMap<>());
+            tmpMolecule.setId("Test_" + (tmpMolecules.size() + 1));
+            tmpMolecules.add(tmpMolecule);
+        }
+        SettingsContainer tmpSettingsContainer = new SettingsContainer();
+        Exporter tmpExporter = new Exporter(tmpSettingsContainer);
+        for (boolean tmpIsAlwaysV3000 : new boolean[]{false, true}) {
+            tmpSettingsContainer.setAlwaysMDLV3000FormatAtExportSetting(tmpIsAlwaysV3000);
+            File tmpFile = aTempDir.resolve("export" + tmpIsAlwaysV3000 + ".sdf").toFile();
+            Assertions.assertTrue(tmpExporter.exportStructuresAsSDFile(tmpFile, tmpMolecules, true).isEmpty());
+            List<MoleculeDataModel> tmpReImported = new Importer(tmpSettingsContainer).importMoleculeFile(tmpFile, true, false, false);
+            Assertions.assertEquals(tmpNames, tmpReImported.stream().map(MoleculeDataModel::getName).toList());
+            Assertions.assertFalse(tmpReImported.get(0).getProperties().containsKey(Exporter.NAME_PROPERTY_KEY));
+            Assertions.assertEquals(tmpNames.get(1), tmpReImported.get(1).getProperties().get(Exporter.NAME_PROPERTY_KEY));
+            //a title that was changed after the export is used instead of the full name; the outdated full name is not exported again
+            Files.writeString(tmpFile.toPath(), Files.readString(tmpFile.toPath()).replaceFirst("(?m)^c{80}$", "Ethanol"));
+            tmpReImported = new Importer(tmpSettingsContainer).importMoleculeFile(tmpFile, true, false, false);
+            Assertions.assertEquals("Ethanol", tmpReImported.get(2).getName());
+            tmpExporter.exportStructuresAsSDFile(tmpFile, tmpReImported.subList(2, 3), true);
+            Assertions.assertFalse(Files.readString(tmpFile.toPath()).contains(Exporter.NAME_PROPERTY_KEY));
+        }
     }
     //
     /**

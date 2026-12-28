@@ -44,6 +44,7 @@ import de.unijena.cheminf.mortar.message.Message;
 import de.unijena.cheminf.mortar.model.data.FragmentDataModel;
 import de.unijena.cheminf.mortar.model.data.MoleculeDataModel;
 import de.unijena.cheminf.mortar.model.depict.DepictionUtil;
+import de.unijena.cheminf.mortar.model.fragmentation.algorithm.IMoleculeFragmenter;
 import de.unijena.cheminf.mortar.model.settings.SettingsContainer;
 import de.unijena.cheminf.mortar.model.util.BasicDefinitions;
 import de.unijena.cheminf.mortar.model.util.ChemUtil;
@@ -81,6 +82,7 @@ import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.text.DecimalFormat;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.LinkedList;
 import java.util.List;
 import java.util.Locale;
@@ -269,6 +271,17 @@ public class Exporter {
      * Key of the property (SD file data field) under which the MORTAR ID of exported molecules and fragments is written.
      */
     public static final String ID_PROPERTY_KEY = "MORTAR_ID";
+    /**
+     * Property key (data field name) under which the full name of a structure is written to exported SD files if it is
+     * longer than {@link #MOLFILE_TITLE_MAX_LENGTH} and is therefore cut off in the title line. It is used as name when
+     * the file is re-imported, see {@link Importer}.
+     */
+    public static final String NAME_PROPERTY_KEY = "MORTAR_NAME";
+    /**
+     * Maximum length of the title line of a molfile according to the format specification. Longer titles are cut off by
+     * the CDK writers.
+     */
+    public static final int MOLFILE_TITLE_MAX_LENGTH = 80;
     //</editor-fold>
     //
     //<editor-fold defaultstate="collapsed" desc="Private static final class constants">
@@ -526,11 +539,13 @@ public class Exporter {
      * coordinates are generated for layout purposes (otherwise, all atom coordinates are 0); no 3D information of the
      * originally imported file is retained. The structure
      * name (for fragments, their ID, see {@link #getNameForExport(MoleculeDataModel)}) is used as title of the
-     * respective record and the MORTAR ID is written to the data field {@link #ID_PROPERTY_KEY}. Further data fields of
+     * respective record and the MORTAR ID is written to the data field {@link #ID_PROPERTY_KEY}. Names that are too
+     * long for the title are additionally written to the data field {@link #NAME_PROPERTY_KEY}. Further data fields of
      * imported molecules are kept, except for the MORTAR-internal name field {@link Importer#MOLECULE_NAME_PROPERTY_KEY},
-     * which would only duplicate the title. Whether the MDL V3000 format is always used depends on the
-     * alwaysMDLV3000FormatAtExportSetting of the instance's settingsContainer. If a structure could not be exported in
-     * the first place, a second attempt with a kekulized clone is made.
+     * which would only duplicate the title; fragments do not get the data fields of their parent molecules. Whether the
+     * MDL V3000 format is always used depends on the alwaysMDLV3000FormatAtExportSetting of the instance's
+     * settingsContainer. If a structure could not be exported in the first place, a second attempt with a kekulized
+     * clone is made.
      * Returns a list containing SMILES of the structures that caused an error when exported.
      *
      * @param aFile the file to export to; method returns null if the file is null
@@ -795,7 +810,7 @@ public class Exporter {
                 String tmpMoleculeLine;
                 try {
                     tmpMoleculeLine = String.format("%n%s%s%s%s%s",
-                            tmpMoleculeDataModel.getName().replace(aSeparator, tmpReplacementChar),
+                            Exporter.toSingleLine(tmpMoleculeDataModel.getName()).replace(aSeparator, tmpReplacementChar),
                             aSeparator,
                             //note to developers: make sure no chars are offered as separator char options that can
                             // also occur in SMILES strings!
@@ -1505,6 +1520,7 @@ public class Exporter {
      * Returns the name under which the given structure is exported: for fragments their ID, since a fragmenter may
      * give a fragment the name of its parent molecule (e.g. the Sugar Removal Utility), which would then become the
      * name of the fragment when the exported file is re-imported; for molecules and fragments without ID their name.
+     * Line breaks in names are replaced, see {@link #toSingleLine(String)}.
      *
      * @param aStructure molecule or fragment to export
      * @return name to export
@@ -1514,15 +1530,31 @@ public class Exporter {
         if (aStructure instanceof FragmentDataModel && tmpID != null && !tmpID.isBlank()) {
             return tmpID;
         }
-        return aStructure.getName();
+        return Exporter.toSingleLine(aStructure.getName());
+    }
+    //
+    /**
+     * Replaces all line breaks in the given name by a space. Names can contain line breaks, e.g. if they were imported
+     * from a data field with multiple lines. In the exported files, they would corrupt the header of an SD file record
+     * or split the row of a CSV file.
+     *
+     * @param aName name of a structure
+     * @return name without line breaks
+     */
+    static String toSingleLine(String aName) {
+        return aName.replaceAll("\\R+", " ").strip();
     }
     //
     /**
      * Sets the name of the given data model (for fragments, their ID, see {@link #getNameForExport(MoleculeDataModel)})
      * as title of the given atom container and its MORTAR ID, if available, as property under the key
-     * {@link #ID_PROPERTY_KEY}, so that both are written to exported chemical files. The MORTAR-internal name field
-     * {@link Importer#MOLECULE_NAME_PROPERTY_KEY} is removed, since it would only duplicate the title (or, for
-     * fragments that a fragmenter built from their parent molecule, contain the name of the parent molecule).
+     * {@link #ID_PROPERTY_KEY}, so that both are written to exported chemical files. A name that is too long for the
+     * title line is additionally set as property under the key {@link #NAME_PROPERTY_KEY}. The MORTAR-internal name field
+     * {@link Importer#MOLECULE_NAME_PROPERTY_KEY} is removed, since it would only duplicate the title.
+     * <br>Fragments can have the properties of one of their parent molecules (e.g. its CAS number) because some
+     * fragmenters build them from the parent molecule. These do not apply to the fragment, so all properties of
+     * fragments are removed, except for their category assigned by the fragmenter
+     * ({@link IMoleculeFragmenter#FRAGMENT_CATEGORY_PROPERTY_KEY}).
      * <br>NOTE: The given atom container is changed, so it must be a copy and not a possibly cached atom container
      * of the data model.
      *
@@ -1530,7 +1562,21 @@ public class Exporter {
      * @param aDataModel data model the atom container was created from
      */
     private void setNameAndID(IAtomContainer anAtomContainer, MoleculeDataModel aDataModel) {
-        anAtomContainer.setTitle(Exporter.getNameForExport(aDataModel));
+        if (aDataModel instanceof FragmentDataModel) {
+            Object tmpFragmentCategory = anAtomContainer.getProperty(IMoleculeFragmenter.FRAGMENT_CATEGORY_PROPERTY_KEY);
+            anAtomContainer.setProperties(new HashMap<>());
+            if (tmpFragmentCategory != null) {
+                anAtomContainer.setProperty(IMoleculeFragmenter.FRAGMENT_CATEGORY_PROPERTY_KEY, tmpFragmentCategory);
+            }
+        }
+        String tmpName = Exporter.getNameForExport(aDataModel);
+        anAtomContainer.setTitle(tmpName);
+        if (tmpName.length() > Exporter.MOLFILE_TITLE_MAX_LENGTH) {
+            anAtomContainer.setProperty(Exporter.NAME_PROPERTY_KEY, tmpName);
+        } else {
+            //may be present if the molecule was imported from a file exported by MORTAR
+            anAtomContainer.removeProperty(Exporter.NAME_PROPERTY_KEY);
+        }
         if (aDataModel.getId() != null) {
             anAtomContainer.setProperty(Exporter.ID_PROPERTY_KEY, aDataModel.getId());
         }

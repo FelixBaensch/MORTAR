@@ -350,7 +350,7 @@ public class GuiUtil {
      * user about the exported data, e.g. that MORTAR holds all structures as SMILES codes only. It is shown before the
      * destination is chosen. For exports with atom coordinates (SD and PDB files), the alert contains a check box to
      * choose whether 2D atom coordinates are generated for layout purposes (selected by default); otherwise, all atom
-     * coordinates are set to 0.
+     * coordinates are set to 0. A note below the check box says that stereochemistry is lost without coordinates.
      * TODO: add a "do not show this again" check box, see
      *  {@link #guiConfirmationAlertWithCheckbox(String, String, String, String)}.
      *
@@ -375,7 +375,10 @@ public class GuiUtil {
         tmpCoordinatesCheckBox.setPrefWidth(GuiDefinitions.GUI_ALERT_CONTENT_WIDTH_VALUE);
         tmpCoordinatesCheckBox.setSelected(true);
         if (anIsCoordinateOptionShown) {
-            tmpContentBox.getChildren().add(tmpCoordinatesCheckBox);
+            Label tmpStereochemistryLabel = new Label(Message.get("Exporter.ConfirmationAlert.StructureExport.coordinatesCheckBox.stereochemistryNote"));
+            tmpStereochemistryLabel.setWrapText(true);
+            tmpStereochemistryLabel.setPrefWidth(GuiDefinitions.GUI_ALERT_CONTENT_WIDTH_VALUE);
+            tmpContentBox.getChildren().addAll(tmpCoordinatesCheckBox, tmpStereochemistryLabel);
         }
         tmpAlert.getDialogPane().setContent(tmpContentBox);
         if (tmpAlert.showAndWait().orElse(ButtonType.CANCEL) != ButtonType.OK) {
