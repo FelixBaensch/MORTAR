@@ -820,9 +820,9 @@ public class OverviewViewController implements IViewToolController {
     //
     /**
      * Shows the confirmation alert before the export of the displayed structures, see
-     * {@link GuiUtil#guiStructureExportConfirmationAlert(String, String, String, boolean)}, if it is needed: if
-     * molecules are exported (all data sources except the fragments tab, e.g. also the parent molecules of a
-     * fragment), the hint that MORTAR holds all structures as SMILES codes only, for the molecules tab as data source
+     * {@link GuiUtil#guiStructureExportConfirmationAlert(String, String, String, boolean, SettingsContainer)}, if it is
+     * needed and not turned off in the settings: if molecules are exported (all data sources except the fragments tab,
+     * e.g. also the parent molecules of a fragment), the hint that MORTAR holds all structures as SMILES codes only, for the molecules tab as data source
      * with the hint that their fragments are not exported; if only fragments are exported into an SD file, the hint
      * that fragments have no atom coordinates. SD exports offer the generation of 2D atom coordinates. No alert is
      * shown for the CSV export of fragments only.
@@ -843,7 +843,8 @@ public class OverviewViewController implements IViewToolController {
                 Message.get(tmpIsMoleculeExport ? "Exporter.ConfirmationAlert.MoleculeExport.header"
                         : "Exporter.ConfirmationAlert.FragmentExport.header"),
                 GuiUtil.getStructureExportConfirmationText(tmpIsMoleculeExport, this.dataSource == DataSources.MOLECULES_TAB, null),
-                tmpIsSDExport);
+                tmpIsSDExport,
+                this.settingsContainer);
     }
     //
     /**

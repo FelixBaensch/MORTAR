@@ -26,12 +26,14 @@
 package de.unijena.cheminf.mortar.gui.util;
 
 import de.unijena.cheminf.mortar.message.Message;
+import de.unijena.cheminf.mortar.model.settings.SettingsContainer;
 
 import org.junit.jupiter.api.Assertions;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
 import java.util.Locale;
+import java.util.Optional;
 
 /**
  * Tests the text of the confirmation alert before structure exports, see
@@ -78,6 +80,23 @@ public class GuiUtilStructureExportTextTest {
     }
     //
     /**
+     * Tests that the export continues without showing the confirmation alert if it is turned off in the settings, and
+     * that the choice on the 2D atom coordinates is then taken from the settings if the export has this option.
+     */
+    @Test
+    public void testConfirmationAlertTurnedOff() {
+        SettingsContainer tmpSettingsContainer = new SettingsContainer();
+        tmpSettingsContainer.setShowStructureExportConfirmationSetting(false);
+        for (boolean tmpIsGenerate2DCoordinates : new boolean[]{true, false}) {
+            tmpSettingsContainer.setGenerate2DCoordinatesAtExportSetting(tmpIsGenerate2DCoordinates);
+            Assertions.assertEquals(Optional.of(tmpIsGenerate2DCoordinates),
+                    GuiUtil.guiStructureExportConfirmationAlert("Title", "Header", "Text", true, tmpSettingsContainer));
+            Assertions.assertEquals(Optional.of(false),
+                    GuiUtil.guiStructureExportConfirmationAlert("Title", "Header", "Text", false, tmpSettingsContainer));
+        }
+    }
+    //
+    /**
      * Tests that the message keys of the structure export alerts exist in the message bundle.
      */
     @Test
@@ -90,6 +109,9 @@ public class GuiUtilStructureExportTextTest {
                 "Exporter.ConfirmationAlert.FragmentExport.header",
                 "Exporter.ConfirmationAlert.StructureExport.coordinatesCheckBox.text",
                 "Exporter.ConfirmationAlert.StructureExport.coordinatesCheckBox.tooltip",
+                "Exporter.ConfirmationAlert.StructureExport.coordinatesCheckBox.stereochemistryNote",
+                "Exporter.ConfirmationAlert.StructureExport.doNotShowAgainCheckBox.text",
+                "Exporter.ConfirmationAlert.StructureExport.doNotShowAgainCheckBox.tooltip",
                 "Exporter.MessageAlert.NoMoleculesSelected.title",
                 "Exporter.MessageAlert.NoMoleculesSelected.header",
                 "Exporter.MessageAlert.NoMoleculesSelected.text",

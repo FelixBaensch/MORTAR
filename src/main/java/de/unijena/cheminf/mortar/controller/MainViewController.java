@@ -900,8 +900,8 @@ public class MainViewController {
     //
     /**
      * Shows the confirmation alert before a structure export, see
-     * {@link GuiUtil#guiStructureExportConfirmationAlert(String, String, String, boolean)}, if it is needed for the
-     * given export type: for molecule exports, the hint that MORTAR holds all structures as SMILES codes only,
+     * {@link GuiUtil#guiStructureExportConfirmationAlert(String, String, String, boolean, SettingsContainer)}, if it is
+     * needed for the given export type and not turned off in the settings: for molecule exports, the hint that MORTAR holds all structures as SMILES codes only,
      * including the number of selected molecules; for fragment exports into SD or PDB files, the hint that fragments
      * have no atom coordinates, if at least one fragment has none. SD and PDB exports offer the generation of 2D atom
      * coordinates.
@@ -922,7 +922,8 @@ public class MainViewController {
                             GuiUtil.getStructureExportConfirmationText(true, true, String.format(
                                     Message.get("Exporter.ConfirmationAlert.MoleculeExport.selectionText"),
                                     aNumberOfSelectedMolecules, this.moleculeDataModelList.size())),
-                            anExportType == Exporter.ExportTypes.MOLECULE_SD_FILE);
+                            anExportType == Exporter.ExportTypes.MOLECULE_SD_FILE,
+                            this.settingsContainer);
             case Exporter.ExportTypes.FRAGMENT_PDB_FILE, Exporter.ExportTypes.FRAGMENT_SINGLE_SD_FILE,
                  Exporter.ExportTypes.FRAGMENT_MULTIPLE_SD_FILES ->
                     ChemUtil.checkMoleculeListForCoordinates(aFragmentsList)
@@ -931,7 +932,8 @@ public class MainViewController {
                                     Message.get("Exporter.ConfirmationAlert.FragmentExport.title"),
                                     Message.get("Exporter.ConfirmationAlert.FragmentExport.header"),
                                     GuiUtil.getStructureExportConfirmationText(false, false, null),
-                                    true);
+                                    true,
+                                    this.settingsContainer);
             default -> Optional.of(false);
         };
     }
