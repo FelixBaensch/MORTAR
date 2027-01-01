@@ -111,4 +111,35 @@ public class SugarRemovalUtilityFragmenterTest {
         IAtomContainer tmpAfterPreprocessing = tmpSRUFragmenter.applyPreprocessing(tmpFragmentList.getFirst());
         Assertions.assertTrue(tmpSRUFragmenter.canBeFragmented(tmpAfterPreprocessing));
     }
+    //
+    /**
+     * Tests the keep sugar-only molecules as aglycone setting on glucose, a molecule consisting only of a sugar.
+     *
+     * @throws Exception if anything goes wrong
+     */
+    @Test
+    public void keepSugarOnlyMoleculesAsAglyconeTest() throws Exception {
+        SmilesParser tmpSmiPar = new SmilesParser(SilentChemObjectBuilder.getInstance());
+        SmilesGenerator tmpSmiGen = new SmilesGenerator(SmiFlavor.Canonical);
+        IAtomContainer tmpGlucose = tmpSmiPar.parseSmiles("OCC1OC(O)C(O)C(O)C1O");
+        String tmpGlucoseSmiles = tmpSmiGen.create(tmpGlucose);
+        SugarRemovalUtilityFragmenter tmpSRUFragmenter = new SugarRemovalUtilityFragmenter();
+        tmpSRUFragmenter.setReturnedFragmentsSetting(SugarRemovalUtilityFragmenter.SRUFragmenterReturnedFragmentsOption.ONLY_AGLYCONE);
+        //default: setting is off, the empty aglycone is discarded and the molecule is lost
+        Assertions.assertFalse(tmpSRUFragmenter.getKeepSugarOnlyMoleculesAsAglyconeSetting());
+        List<IAtomContainer> tmpFragmentList = tmpSRUFragmenter.fragmentMolecule(tmpGlucose);
+        Assertions.assertTrue(tmpFragmentList.isEmpty());
+        //setting is on, the molecule is returned unchanged as aglycone
+        tmpSRUFragmenter.setKeepSugarOnlyMoleculesAsAglyconeSetting(true);
+        tmpFragmentList = tmpSRUFragmenter.fragmentMolecule(tmpGlucose);
+        Assertions.assertEquals(1, tmpFragmentList.size());
+        Assertions.assertEquals(tmpGlucoseSmiles, tmpSmiGen.create(tmpFragmentList.getFirst()));
+        Assertions.assertEquals(SugarRemovalUtilityFragmenter.FRAGMENT_CATEGORY_DEGLYCOSYLATED_CORE_VALUE,
+                tmpFragmentList.getFirst().getProperty(IMoleculeFragmenter.FRAGMENT_CATEGORY_PROPERTY_KEY));
+        //setting is copied and restored correctly
+        SugarRemovalUtilityFragmenter tmpCopy = (SugarRemovalUtilityFragmenter) tmpSRUFragmenter.copy();
+        Assertions.assertTrue(tmpCopy.getKeepSugarOnlyMoleculesAsAglyconeSetting());
+        tmpSRUFragmenter.restoreDefaultSettings();
+        Assertions.assertFalse(tmpSRUFragmenter.getKeepSugarOnlyMoleculesAsAglyconeSetting());
+    }
 }

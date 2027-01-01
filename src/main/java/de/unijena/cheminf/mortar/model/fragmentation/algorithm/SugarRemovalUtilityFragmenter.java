@@ -299,6 +299,12 @@ public class SugarRemovalUtilityFragmenter implements IMoleculeFragmenter {
      * should be discarded if postprocessing is enabled and not(!) limited by size.
      */
     public static final boolean DISCARD_TOO_SMALL_SUGAR_MODIFICATIONS_DEFAULT = false;
+
+    /**
+     * Default for whether molecules consisting only of sugars, i.e. whose aglycone is empty after sugar removal,
+     * should be returned unchanged as aglycone if only the aglycone is returned.
+     */
+    public static final boolean KEEP_SUGAR_ONLY_MOLECULES_AS_AGLYCONE_DEFAULT = false;
     //</editor-fold>
     //
     //<editor-fold desc="Private final variables">
@@ -345,6 +351,8 @@ public class SugarRemovalUtilityFragmenter implements IMoleculeFragmenter {
 
     private final SimpleBooleanProperty discardTooSmallSugarModificationsSetting;
 
+    private final SimpleBooleanProperty keepSugarOnlyMoleculesAsAglyconeSetting;
+
     /**
      * All settings of this fragmenter, encapsulated in JavaFX properties for binding in GUI.
      */
@@ -372,7 +380,7 @@ public class SugarRemovalUtilityFragmenter implements IMoleculeFragmenter {
      */
     public SugarRemovalUtilityFragmenter() {
         this.sugarDUInstance = new SugarDetectionUtility(SilentChemObjectBuilder.getInstance());
-        int tmpNumberOfSettings = 18;
+        int tmpNumberOfSettings = 19;
         this.settings = new ArrayList<>(tmpNumberOfSettings);
         int tmpInitialCapacityForSettingNameTooltipTextMap = CollectionUtil.calculateInitialHashCollectionCapacity(
                 tmpNumberOfSettings,
@@ -703,6 +711,15 @@ public class SugarRemovalUtilityFragmenter implements IMoleculeFragmenter {
                 Message.get("SugarRemovalUtilityFragmenter.discardTooSmallSugarModificationsSetting.tooltip"));
         this.settingNameDisplayNameMap.put(this.discardTooSmallSugarModificationsSetting.getName(),
                 Message.get("SugarRemovalUtilityFragmenter.discardTooSmallSugarModificationsSetting.displayName"));
+
+        this.keepSugarOnlyMoleculesAsAglyconeSetting = new SimpleBooleanProperty(this,
+                "Keep sugar-only molecules as aglycone setting",
+                SugarRemovalUtilityFragmenter.KEEP_SUGAR_ONLY_MOLECULES_AS_AGLYCONE_DEFAULT);
+        this.settings.add(this.keepSugarOnlyMoleculesAsAglyconeSetting);
+        this.settingNameTooltipTextMap.put(this.keepSugarOnlyMoleculesAsAglyconeSetting.getName(),
+                Message.get("SugarRemovalUtilityFragmenter.keepSugarOnlyMoleculesAsAglyconeSetting.tooltip"));
+        this.settingNameDisplayNameMap.put(this.keepSugarOnlyMoleculesAsAglyconeSetting.getName(),
+                Message.get("SugarRemovalUtilityFragmenter.keepSugarOnlyMoleculesAsAglyconeSetting.displayName"));
     }
     //</editor-fold>
     //
@@ -1041,6 +1058,26 @@ public class SugarRemovalUtilityFragmenter implements IMoleculeFragmenter {
     public SimpleBooleanProperty discardTooSmallSugarModificationsSettingProperty() {
         return this.discardTooSmallSugarModificationsSetting;
     }
+
+    /**
+     * Returns the current value of the keep sugar-only molecules as aglycone setting.
+     *
+     * @return true if molecules consisting only of sugars are returned unchanged as aglycone
+     */
+    public boolean getKeepSugarOnlyMoleculesAsAglyconeSetting() {
+        return this.keepSugarOnlyMoleculesAsAglyconeSetting.get();
+    }
+
+    /**
+     * Returns the property object of the keep sugar-only molecules as aglycone setting that can be used to configure
+     * this setting.
+     *
+     * @return property object of the keep sugar-only molecules as aglycone setting
+     */
+    public SimpleBooleanProperty keepSugarOnlyMoleculesAsAglyconeSettingProperty() {
+        return this.keepSugarOnlyMoleculesAsAglyconeSetting;
+    }
+
     //</editor-fold>
     //
     //<editor-fold desc="Public properties set">
@@ -1247,6 +1284,16 @@ public class SugarRemovalUtilityFragmenter implements IMoleculeFragmenter {
     public void setDiscardTooSmallSugarModificationsSetting(boolean aBoolean) {
         this.discardTooSmallSugarModificationsSetting.set(aBoolean);
     }
+
+    /**
+     * Sets the keep sugar-only molecules as aglycone setting, defining whether molecules consisting only of sugars
+     * should be returned unchanged as aglycone if only the aglycone is returned.
+     *
+     * @param aBoolean true, if molecules consisting only of sugars should be returned unchanged as aglycone
+     */
+    public void setKeepSugarOnlyMoleculesAsAglyconeSetting(boolean aBoolean) {
+        this.keepSugarOnlyMoleculesAsAglyconeSetting.set(aBoolean);
+    }
     //</editor-fold>
     //
     //<editor-fold desc="IMoleculeFragmenter methods">
@@ -1298,6 +1345,7 @@ public class SugarRemovalUtilityFragmenter implements IMoleculeFragmenter {
         tmpCopy.setPostProcessSugarsSetting(this.postProcessSugarsSetting.get());
         tmpCopy.setLimitPostprocessingBySizeSetting(this.limitPostprocessingBySizeSetting.get());
         tmpCopy.setDiscardTooSmallSugarModificationsSetting(this.discardTooSmallSugarModificationsSetting.get());
+        tmpCopy.setKeepSugarOnlyMoleculesAsAglyconeSetting(this.keepSugarOnlyMoleculesAsAglyconeSetting.get());
         return tmpCopy;
     }
 
@@ -1322,6 +1370,7 @@ public class SugarRemovalUtilityFragmenter implements IMoleculeFragmenter {
         this.postProcessSugarsSetting.set(SugarRemovalUtilityFragmenter.POST_PROCESS_SUGARS_DEFAULT);
         this.limitPostprocessingBySizeSetting.set(SugarRemovalUtilityFragmenter.LIMIT_POSTPROCESSING_BY_SIZE_SETTING_DEFAULT);
         this.discardTooSmallSugarModificationsSetting.set(SugarRemovalUtilityFragmenter.DISCARD_TOO_SMALL_SUGAR_MODIFICATIONS_DEFAULT);
+        this.keepSugarOnlyMoleculesAsAglyconeSetting.set(SugarRemovalUtilityFragmenter.KEEP_SUGAR_ONLY_MOLECULES_AS_AGLYCONE_DEFAULT);
     }
 
     @Override
@@ -1364,6 +1413,13 @@ public class SugarRemovalUtilityFragmenter implements IMoleculeFragmenter {
                     tmpFragments.removeFirst();
                     tmpFragments.addAll(0, tmpAglyconeFragments);
                 }
+            } else if (this.keepSugarOnlyMoleculesAsAglyconeSetting.get()
+                    && this.returnedFragmentsSetting.get().equals(SugarRemovalUtilityFragmenter.SRUFragmenterReturnedFragmentsOption.ONLY_AGLYCONE)) {
+                //aglycone is empty because the molecule consists only of sugars, return it unchanged as aglycone
+                IAtomContainer tmpSugarOnlyMolecule = aMolecule.clone();
+                tmpSugarOnlyMolecule.setProperty(IMoleculeFragmenter.FRAGMENT_CATEGORY_PROPERTY_KEY,
+                        SugarRemovalUtilityFragmenter.FRAGMENT_CATEGORY_DEGLYCOSYLATED_CORE_VALUE);
+                tmpFragments.set(0, tmpSugarOnlyMolecule);
             } else {
                 //aglycone is empty
                 tmpFragments.removeFirst();
